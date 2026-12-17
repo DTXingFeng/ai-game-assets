@@ -1,0 +1,80 @@
+---
+name: game-2d-rig-part-cutter
+description: Slice transparent RGBA 2D character sprites into hierarchical skeletal cutout parts with circular joint-cap overlap padding (preventing seam gaps up to ±45° limb rotations) and export Spine-compatible skeleton JSON (`skeleton`, `bones`, `slots`, `skins`) plus Godot 4 `Skeleton2D`/`Bone2D`/`Sprite2D` `.tscn` scenes. Supports automatic `--preset humanoid` anatomical silhouette partitioning (`torso`, `head`, `arm_l`, `arm_r`, `leg_l`, `leg_r`) or custom JSON/mask/polygon part definitions, nearest-interior RGB dilation with smooth radial joint caps, and parent-relative bone offsets. Use when the user wants to cut a 2D character into skeletal parts, prepare AI-generated characters for Spine or Godot 2D rigging, add circular joint overlap padding at elbows/knees/shoulders/hips, fix rotating limb seam gaps, or export Spine JSON and Godot 4 Skeleton2D `.tscn` cutout rigs (2D骨骼拆件, 角色肢体切分, 关节重叠圆帽补全, 旋转防露缝, 2D剪纸骨骼绑定, Spine JSON导出, Godot Skeleton2D导出, Bone2D场景生成, 2D角色绑定预处理).
+---
+
+# 2D Character Skeletal Part Cutter & Spine / Godot Skeleton2D Exporter
+
+Convert a single transparent RGBA 2D character sprite into **animation-ready skeletal cutout parts** with **circular joint-cap overlap padding**, ready for direct import into **Spine (`skeleton.json`)** and **Godot 4 (`Skeleton2D` / `Bone2D` `.tscn`)**.
+
+## Core Technical Principles
+
+1. **Anatomical Silhouette Partitioning & Custom Mask Support**
+   - **`--preset humanoid`** automatically analyzes the foreground alpha silhouette to locate the symmetry axis, narrowest neck row, central crotch/pelvis split, and torso-vs-arm lateral runs (preserving hanging forearms/hands via connected-component labeling), partitioning the character into 6 clean parts: `torso`, `head`, `arm_l`, `arm_r`, `leg_l`, `leg_r` with ground-anchored `root` at bottom-center.
+   - **`--parts-json`** accepts arbitrary multi-bone hierarchies (quadrupeds, mechs, multi-segment arms/legs with elbows/knees, weapons, capes) using per-part mask PNGs, polygons, or bounding boxes, topologically sorted so parents always precede children.
+
+2. **Circular Joint-Cap Overlap Extension (Zero Seam Gaps up to ±45°)**
+   - Slicing a limb along a straight line exposes triangular gaps as soon as the limb rotates around its joint pivot.
+   - At every child joint pivot `(px, py)`, the pipeline estimates local proximal limb thickness (or uses `--joint-radius`), synthesizes a smooth radial anti-aliased circular cap constrained inside the parent socket envelope (so the rest-pose silhouette stays clean), and fills extended cap pixels via **Euclidean nearest-interior RGB dilation** (`scipy.ndimage.distance_transform_edt`) with mild interior smoothing—preventing both seam tears and dark alpha fringes during ±45° rotations.
+
+3. **Coordinate-Accurate Dual Engine Export**
+   - **Spine JSON (`skeleton.json`, Spine 3.8+/4.x compatible)**:
+     - Converts image pixel coordinates (`+Y` down) into Spine's **`+Y` up** world space anchored at `root = (0, 0)`.
+     - Emits parent-before-child `bones` with parent-relative `(x, y)` offsets and bone `length`, back-to-front `slots` (`arm_l`, `leg_l`, `leg_r`, `torso`, `head`, `arm_r`), and `default` skin region `attachments` with bone-relative `(x, y, width, height)` matching every trimmed part PNG.
+   - **Godot 4 (`character_rig.tscn`, `format=3`)**:
+     - Builds a `Node2D` → `Skeleton2D` → nested `Bone2D` hierarchy in Godot's native `+Y` down coordinate space, writing explicit `position`, `rest = Transform2D(1, 0, 0, 1, dx, dy)`, `auto_calculate_length_and_angle = false`, `length`, and `bone_angle`.
+     - Attaches a `Sprite2D` child to each `Bone2D` with `offset = Vector2(cx - px, cy - py)` so rotating the bone pivots around the exact anatomical joint, and assigns `z_index` from the back-to-front draw order so layering stays independent of the bone hierarchy.
+
+## CLI Usage
+
+Script location: `scripts/rig_part_cutter.py` (requires `numpy`, `scipy`, `Pillow`).
+
+### 1. Automatic Humanoid Cutout & Dual Export
+```bash
+python3 scripts/rig_part_cutter.py cut character.png \
+  --output-dir ./export_rig \
+  --preset humanoid \
+  --feather-px 1.5 \
+  --res-prefix "res://assets/hero_rig"
+```
+Add `--pixel-art` to set `texture_filter = 1` (Nearest) on all Godot `Sprite2D` nodes, or `--joint-radius 16` to override the automatic circular joint-cap radius.
+
+### 2. Custom Multi-Part Rig via `--parts-json`
+```bash
+python3 scripts/rig_part_cutter.py cut boss_character.png \
+  --output-dir ./export_boss \
+  --parts-json boss_parts.json
+```
+Example `boss_parts.json`:
+```json
+{
+  "root_pivot": [256, 480],
+  "parts": [
+    {"name": "torso", "parent": "root", "pivot": [256, 300], "draw_order": 2, "mask": "masks/torso.png", "apply_joint_cap": false},
+    {"name": "upper_arm_r", "parent": "torso", "pivot": [310, 180], "draw_order": 3, "polygon": [[300,165],[380,175],[375,235],[300,225]]},
+    {"name": "forearm_r", "parent": "upper_arm_r", "pivot": [372, 205], "draw_order": 4, "bbox": [365, 190, 460, 250]}
+  ]
+}
+```
+
+### 3. Output Artifacts
+In `--output-dir`:
+- `parts/<part>.png` — trimmed RGBA part PNGs with circular joint-cap overlap and clean zero-alpha backgrounds
+- `skeleton.json` — Spine-compatible skeleton data (`skeleton`, `bones`, `slots`, `skins`)
+- `character_rig.tscn` — Godot 4 `Skeleton2D` / `Bone2D` / `Sprite2D` scene
+- `rig_manifest.json` — bounding boxes, pivots, joint radii, and overlap pixel metrics
+
+### 4. Built-In Self-Test
+```bash
+python3 scripts/rig_part_cutter.py self-test
+```
+Synthesizes a 256×320 RGBA humanoid sprite, runs `cut --preset humanoid`, verifies all 6 part PNGs, confirms non-zero joint-cap overlap pixels and ≥95% pivot coverage under ±45° limb rotations, validates Spine JSON hierarchy/attachments and Godot 4 `.tscn` `Skeleton2D`/`Bone2D`/`Sprite2D` structure, and prints `SELF-TEST PASSED` with JSON metrics.
+
+## References
+- Spine JSON Export Format Specification: http://esotericsoftware.com/spine-json-format
+- EsotericSoftware Official Export Scripts: https://github.com/EsotericSoftware/spine-scripts
+- Godot 4 `Skeleton2D` Class Reference: https://docs.godotengine.org/en/stable/classes/class_skeleton2d.html
+- Godot 4 `Bone2D` Class Reference: https://docs.godotengine.org/en/stable/classes/class_bone2d.html
+- Godot 4 2D Skeletons Tutorial: https://docs.godotengine.org/en/4.4/tutorials/animation/2d_skeletons.html
+- Godot Cutout Animation Guide (Pivots & Draw Order): https://docs.godotengine.org/en/3.0/tutorials/animation/cutout_animation.html
+- Open-Source 2D Cutout Rigging Pipelines: https://github.com/firebound/proscenio and https://github.com/brunocpf/spritekiln
