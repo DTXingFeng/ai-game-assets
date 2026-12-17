@@ -1,0 +1,480 @@
+#!/usr/bin/env python3
+"""
+AI Sprite Sheet Stabilizer
+
+Fixes jittery, misaligned AI-generated sprite sheets:
+1. Slices uniform grids (--grid COLSxROWS) or irregular gap-separated frames.
+2. Border-seeded BFS flood-fill background removal + green/backdrop spill suppression
+   (preserves interior pixels matching the backdrop color, e.g. green armor/leaves).
+3. Optional uniform height normalization + integer-pixel foot-baseline locking (Y=94%)
+   or preserve-vertical alignment for jump animations.
+4. Exports packed uniform PNG sprite sheet, animated preview GIF, Godot 4 SpriteFrames
+   (.tres), and Unity/Phaser JSON atlas metadata.
+"""
+
+import argparse
+import collections
+import json
+import os
+import tempfile
+import numpy as np
+from PIL import Image
+
+
+def _estimate_border_bg(rgba: np.ndarray) -> np.ndarray:
+    """Estimate exterior background RGB color from the 4 corners and border midpoints."""
+    h, w, _ = rgba.shape
+    pts = [
+        rgba[0, 0, :3],
+        rgba[0, w - 1, :3],
+        rgba[h - 1, 0, :3],
+        rgba[h - 1, w - 1, :3],
+        rgba[0, w // 2, :3],
+        rgba[h - 1, w // 2, :3],
+        rgba[h // 2, 0, :3],
+        rgba[h // 2, w - 1, :3],
+    ]
+    return np.median(np.array(pts, dtype=np.float64), axis=0)
+
+
+def remove_bg_border_bfs(rgba: np.ndarray, tolerance: int = 32, despill: bool = True) -> np.ndarray:
+    """
+    Remove exterior background using 4-connected BFS seeded strictly from image borders,
+    leaving interior colors (even if identical to backdrop) untouched.
+    """
+    out = rgba.copy()
+    h, w, _ = out.shape
+    bg_rgb = _estimate_border_bg(out)
+    tol_sq = float(tolerance * tolerance * 3)
+
+    visited = np.zeros((h, w), dtype=bool)
+    queue: collections.deque[tuple[int, int]] = collections.deque()
+
+    rgb_f = out[:, :, :3].astype(np.float64)
+    diff = rgb_f - bg_rgb[None, None, :]
+    dist_sq = np.sum(diff * diff, axis=2)
+    is_bg_cand = (out[:, :, 3] < 128) | (dist_sq <= tol_sq)
+
+    for x in range(w):
+        for y in (0, h - 1):
+            if is_bg_cand[y, x] and not visited[y, x]:
+                visited[y, x] = True
+                queue.append((y, x))
+    for y in range(h):
+        for x in (0, w - 1):
+            if is_bg_cand[y, x] and not visited[y, x]:
+                visited[y, x] = True
+                queue.append((y, x))
+
+    while queue:
+        cy, cx = queue.popleft()
+        out[cy, cx] = [0, 0, 0, 0]
+        for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+            if 0 <= ny < h and 0 <= nx < w and not visited[ny, nx] and is_bg_cand[ny, nx]:
+                visited[ny, nx] = True
+                queue.append((ny, nx))
+
+    if despill:
+        # Suppress backdrop color bleed strictly on 1px silhouette rim adjacent to transparent pixels
+        opaque = out[:, :, 3] >= 128
+        trans = ~opaque
+        adj = np.zeros_like(opaque)
+        adj[1:, :] |= trans[:-1, :]
+        adj[:-1, :] |= trans[1:, :]
+        adj[:, 1:] |= trans[:, :-1]
+        adj[:, :-1] |= trans[:, 1:]
+        rim = opaque & adj
+
+        # Detect if backdrop is green-dominant (classic green screen)
+        if bg_rgb[1] > bg_rgb[0] + 25 and bg_rgb[1] > bg_rgb[2] + 25:
+            r = out[:, :, 0].astype(np.int32)
+            g = out[:, :, 1].astype(np.int32)
+            b = out[:, :, 2].astype(np.int32)
+            max_rb = np.maximum(r, b)
+            spill = rim & (g > max_rb + 12)
+            out[:, :, 1] = np.where(spill, np.clip(max_rb + 6, 0, 255), out[:, :, 1]).astype(np.uint8)
+
+    return out
+
+
+def _tight_bbox(rgba: np.ndarray, alpha_thresh: int = 16) -> tuple[int, int, int, int] | None:
+    """Return (x0, y0, x1, y1) exclusive bounding box of opaque pixels, or None if empty."""
+    ys, xs = np.where(rgba[:, :, 3] >= alpha_thresh)
+    if len(xs) == 0:
+        return None
+    return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+
+
+def _slice_uniform_grid(rgba: np.ndarray, cols: int, rows: int) -> list[np.ndarray]:
+    h, w, _ = rgba.shape
+    x_edges = np.linspace(0, w, cols + 1, dtype=int)
+    y_edges = np.linspace(0, h, rows + 1, dtype=int)
+    frames = []
+    for r in range(rows):
+        for c in range(cols):
+            frames.append(rgba[y_edges[r] : y_edges[r + 1], x_edges[c] : x_edges[c + 1]].copy())
+    return frames
+
+
+def _slice_auto_gaps(rgba: np.ndarray, min_gap: int = 2) -> list[np.ndarray]:
+    """Slice frames automatically by finding empty transparent row bands then column bands."""
+    alpha = rgba[:, :, 3] >= 16
+    row_has = np.any(alpha, axis=1)
+
+    def find_spans(mask: np.ndarray) -> list[tuple[int, int]]:
+        spans = []
+        in_span = False
+        start = 0
+        gap = 0
+        for i, v in enumerate(mask):
+            if v:
+                if not in_span:
+                    start = i
+                    in_span = True
+                gap = 0
+            elif in_span:
+                gap += 1
+                if gap >= min_gap:
+                    spans.append((start, i - gap + 1))
+                    in_span = False
+        if in_span:
+            spans.append((start, len(mask)))
+        return spans
+
+    frames = []
+    for y0, y1 in find_spans(row_has):
+        band = rgba[y0:y1, :]
+        col_has = np.any(band[:, :, 3] >= 16, axis=0)
+        for x0, x1 in find_spans(col_has):
+            frames.append(band[:, x0:x1].copy())
+    return frames
+
+
+def stabilize_spritesheet(
+    img: Image.Image,
+    grid: tuple[int, int] | None = None,
+    remove_bg: bool = True,
+    bg_tolerance: int = 32,
+    despill: bool = True,
+    anchor: str = "bottom-center",
+    baseline_ratio: float = 0.94,
+    normalize_height: bool = False,
+    cell_size: tuple[int, int] | None = None,
+    padding: int = 8,
+    pixel_art: bool = False,
+    out_cols: int | None = None,
+) -> tuple[Image.Image, list[Image.Image], dict]:
+    """
+    Full stabilization pipeline returning (packed_sheet_img, frame_imgs, metadata).
+    """
+    rgba = np.array(img.convert("RGBA"), dtype=np.uint8)
+
+    if grid is not None:
+        raw_frames = _slice_uniform_grid(rgba, grid[0], grid[1])
+        if remove_bg:
+            raw_frames = [remove_bg_border_bfs(f, tolerance=bg_tolerance, despill=despill) for f in raw_frames]
+    else:
+        if remove_bg:
+            rgba = remove_bg_border_bfs(rgba, tolerance=bg_tolerance, despill=despill)
+        raw_frames = _slice_auto_gaps(rgba)
+
+    # Extract tight subjects while tracking original vertical offsets (for preserve-vertical)
+    subjects = []
+    for f in raw_frames:
+        bb = _tight_bbox(f)
+        if bb is None:
+            continue
+        x0, y0, x1, y1 = bb
+        crop = f[y0:y1, x0:x1]
+        subjects.append({
+            "crop": crop,
+            "w": x1 - x0,
+            "h": y1 - y0,
+            "orig_y0": y0,
+            "orig_y1": y1,
+            "orig_cell_h": f.shape[0],
+        })
+
+    if not subjects:
+        raise ValueError("No non-empty sprite frames found after slicing/background removal.")
+
+    # Optional uniform height normalization (fixes AI scale drift between frames)
+    if normalize_height:
+        target_h = int(round(float(np.median([s["h"] for s in subjects]))))
+        resample = Image.Resampling.NEAREST if pixel_art else Image.Resampling.LANCZOS
+        for s in subjects:
+            if s["h"] > 0 and s["h"] != target_h:
+                scale = target_h / float(s["h"])
+                new_w = max(1, int(round(s["w"] * scale)))
+                pil_c = Image.fromarray(s["crop"], mode="RGBA").resize((new_w, target_h), resample=resample)
+                s["crop"] = np.array(pil_c, dtype=np.uint8)
+                s["w"], s["h"] = new_w, target_h
+
+    max_w = max(s["w"] for s in subjects)
+    max_h = max(s["h"] for s in subjects)
+
+    if cell_size is not None:
+        cw, ch = cell_size
+    else:
+        cw = max_w + padding * 2
+        if anchor == "bottom-center":
+            # Ensure baseline_ratio leaves room at top and bottom
+            ch = max(int(np.ceil((max_h + padding) / max(baseline_ratio, 0.5))), max_h + padding * 2)
+        else:
+            ch = max_h + padding * 2
+
+    # Anchor placement using strict integer-pixel pivots
+    aligned_frames: list[Image.Image] = []
+    baseline_y = int(round(ch * baseline_ratio))
+    ref_orig_bottom = int(round(float(np.median([s["orig_y1"] for s in subjects]))))
+
+    for s in subjects:
+        canvas = np.zeros((ch, cw, 4), dtype=np.uint8)
+        crop = s["crop"]
+        sw, sh = s["w"], s["h"]
+
+        # Scale down only if subject exceeds explicit user cell_size
+        if sw > cw or sh > ch:
+            scale = min(cw / float(sw), ch / float(sh))
+            resample = Image.Resampling.NEAREST if pixel_art else Image.Resampling.LANCZOS
+            sw = max(1, int(round(sw * scale)))
+            sh = max(1, int(round(sh * scale)))
+            crop = np.array(Image.fromarray(crop, mode="RGBA").resize((sw, sh), resample=resample), dtype=np.uint8)
+
+        px = int((cw - sw) // 2)
+        if anchor == "bottom-center":
+            py = int(baseline_y - sh)
+        elif anchor == "center":
+            py = int((ch - sh) // 2)
+        elif anchor == "preserve-vertical":
+            dy = s["orig_y1"] - ref_orig_bottom
+            py = int(baseline_y - sh + dy)
+        else:
+            raise ValueError(f"Unsupported anchor mode: {anchor}")
+
+        py = max(0, min(ch - sh, py))
+        px = max(0, min(cw - sw, px))
+        canvas[py : py + sh, px : px + sw] = crop
+        aligned_frames.append(Image.fromarray(canvas, mode="RGBA"))
+
+    n = len(aligned_frames)
+    cols = out_cols if out_cols is not None else (grid[0] if grid is not None else n)
+    cols = max(1, min(cols, n))
+    rows = (n + cols - 1) // cols
+
+    sheet = Image.new("RGBA", (cols * cw, rows * ch), (0, 0, 0, 0))
+    frame_records = []
+    for i, fr in enumerate(aligned_frames):
+        r, c = divmod(i, cols)
+        sheet.paste(fr, (c * cw, r * ch))
+        frame_records.append({
+            "index": i,
+            "x": c * cw,
+            "y": r * ch,
+            "w": cw,
+            "h": ch,
+            "pivot": [0.5, baseline_ratio if anchor == "bottom-center" else 0.5],
+        })
+
+    meta = {
+        "frame_count": n,
+        "columns": cols,
+        "rows": rows,
+        "cell_size": [cw, ch],
+        "sheet_size": [cols * cw, rows * ch],
+        "anchor": anchor,
+        "baseline_y": baseline_y,
+        "frames": frame_records,
+    }
+    return sheet, aligned_frames, meta
+
+
+def write_godot_tres(tres_path: str, sheet_png_name: str, meta: dict, anim_name: str = "default", fps: float = 8.0) -> None:
+    """Export a native Godot 4 SpriteFrames .tres resource referencing sheet_png_name."""
+    lines = [
+        f'[gd_resource type="SpriteFrames" load_steps={meta["frame_count"] + 2} format=3]',
+        "",
+        f'[ext_resource type="Texture2D" path="res://{sheet_png_name}" id="1_sheet"]',
+        "",
+    ]
+    sub_ids = []
+    for fr in meta["frames"]:
+        sid = f'AtlasTexture_{fr["index"]}'
+        sub_ids.append(sid)
+        lines.extend([
+            f'[sub_resource type="AtlasTexture" id="{sid}"]',
+            'atlas = ExtResource("1_sheet")',
+            f'region = Rect2({fr["x"]}, {fr["y"]}, {fr["w"]}, {fr["h"]})',
+            "",
+        ])
+
+    frame_entries = ", ".join(
+        f'{{"duration": 1.0, "texture": SubResource("{sid}")}}' for sid in sub_ids
+    )
+    lines.extend([
+        "[resource]",
+        "animations = [{",
+        f'"frames": [{frame_entries}],',
+        '"loop": true,',
+        f'"name": &"{anim_name}",',
+        f'"speed": {fps:.1f}',
+        "}]",
+        "",
+    ])
+    with open(tres_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+
+
+def save_preview_gif(frames: list[Image.Image], gif_path: str, fps: float = 8.0) -> None:
+    duration_ms = max(20, int(round(1000.0 / max(fps, 0.5))))
+    frames[0].save(
+        gif_path,
+        save_all=True,
+        append_images=frames[1:],
+        duration=duration_ms,
+        loop=0,
+        disposal=2,
+    )
+
+
+def _parse_pair(text: str | None) -> tuple[int, int] | None:
+    if not text:
+        return None
+    parts = text.lower().split("x")
+    if len(parts) != 2:
+        raise ValueError(f"Expected WxH (e.g. 4x2), got '{text}'")
+    return int(parts[0]), int(parts[1])
+
+
+def self_test() -> None:
+    """Verify BFS chroma-key (keeping green armor), scale normalization, foot locking, GIF & Godot .tres."""
+    rng = np.random.default_rng(11)
+    # Create a messy 4x1 sprite sheet (256x64) on noisy green screen
+    sheet = np.zeros((64, 256, 4), dtype=np.uint8)
+    sheet[:, :, :3] = np.clip([30, 210, 40] + rng.integers(-6, 7, size=(64, 256, 3)), 0, 255)
+    sheet[:, :, 3] = 255
+
+    # Draw 4 misaligned characters with varying heights & vertical float offsets
+    # Each has a dark outline + INTERIOR GREEN TUNIC (tests BFS doesn't punch holes!)
+    specs = [
+        (0, 10, 6, 20, 32),   # Frame 0: floating high, shifted left
+        (64, 26, 18, 18, 28), # Frame 1: smaller, shifted right
+        (128, 16, 12, 22, 34),# Frame 2: taller
+        (192, 20, 24, 20, 32),# Frame 3: low baseline
+    ]
+    for gx, ox, oy, bw, bh in specs:
+        # Dark outline
+        sheet[oy : oy + bh, gx + ox : gx + ox + bw] = [30, 30, 45, 255]
+        # Interior green armor (identical to green screen!)
+        sheet[oy + 4 : oy + bh - 4, gx + ox + 4 : gx + ox + bw - 4] = [30, 210, 40, 255]
+
+    out_sheet, frames, meta = stabilize_spritesheet(
+        Image.fromarray(sheet, mode="RGBA"),
+        grid=(4, 1),
+        remove_bg=True,
+        bg_tolerance=32,
+        anchor="bottom-center",
+        baseline_ratio=0.94,
+        normalize_height=True,
+        pixel_art=True,
+    )
+    assert meta["frame_count"] == 4, f"Expected 4 frames, got {meta}"
+
+    bottoms = []
+    centers = []
+    for fr in frames:
+        arr = np.array(fr)
+        # Outer corner must be transparent
+        assert arr[0, 0, 3] == 0, "Background corner not removed!"
+        bb = _tight_bbox(arr)
+        assert bb is not None
+        x0, y0, x1, y1 = bb
+        bottoms.append(y1)
+        centers.append((x0 + x1) / 2.0)
+        # Interior green armor center pixel must remain 100% opaque!
+        cy, cx = (y0 + y1) // 2, (x0 + x1) // 2
+        assert arr[cy, cx, 3] == 255, "BFS erroneously punched a hole in interior green armor!"
+
+    assert max(bottoms) - min(bottoms) <= 1, f"Foot baseline jittered: {bottoms}"
+    assert max(centers) - min(centers) <= 1.0, f"Horizontal center drifted: {centers}"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        png_p = os.path.join(tmp, "walk_clean.png")
+        gif_p = os.path.join(tmp, "walk.gif")
+        tres_p = os.path.join(tmp, "walk.tres")
+        json_p = os.path.join(tmp, "walk.json")
+        out_sheet.save(png_p)
+        save_preview_gif(frames, gif_p, fps=8.0)
+        write_godot_tres(tres_p, "walk_clean.png", meta, anim_name="walk", fps=8.0)
+        with open(json_p, "w", encoding="utf-8") as f:
+            json.dump(meta, f, indent=2)
+        assert os.path.getsize(gif_p) > 0 and os.path.getsize(tres_p) > 0
+
+    print(
+        "SELF-TEST PASSED",
+        json.dumps({"frames": meta["frame_count"], "cell_size": meta["cell_size"], "foot_bottoms": bottoms}),
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="AI Sprite Sheet Stabilizer & Engine Exporter")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("stabilize", help="Slice, remove bg, stabilize, and export sprite sheet")
+    p.add_argument("--input", required=True)
+    p.add_argument("--output", required=True)
+    p.add_argument("--grid", default=None, help="Uniform input grid COLSxROWS (e.g. 4x2); omit for auto-slice")
+    p.add_argument("--remove-bg", action="store_true")
+    p.add_argument("--bg-tolerance", type=int, default=32)
+    p.add_argument("--no-despill", action="store_true")
+    p.add_argument("--anchor", choices=["bottom-center", "center", "preserve-vertical"], default="bottom-center")
+    p.add_argument("--baseline-ratio", type=float, default=0.94)
+    p.add_argument("--normalize-height", action="store_true")
+    p.add_argument("--cell-size", default=None, help="Fixed output cell WxH (e.g. 128x128)")
+    p.add_argument("--padding", type=int, default=8)
+    p.add_argument("--pixel-art", action="store_true")
+    p.add_argument("--out-cols", type=int, default=None)
+    p.add_argument("--gif-out", default=None)
+    p.add_argument("--godot-tres", default=None)
+    p.add_argument("--json-out", default=None)
+    p.add_argument("--anim-name", default="default")
+    p.add_argument("--fps", type=float, default=8.0)
+
+    sub.add_parser("self-test", help="Run built-in verification test")
+
+    args = parser.parse_args()
+    if args.cmd == "self-test":
+        self_test()
+        return
+
+    img = Image.open(args.input)
+    sheet, frames, meta = stabilize_spritesheet(
+        img,
+        grid=_parse_pair(args.grid),
+        remove_bg=args.remove_bg,
+        bg_tolerance=args.bg_tolerance,
+        despill=not args.no_despill,
+        anchor=args.anchor,
+        baseline_ratio=args.baseline_ratio,
+        normalize_height=args.normalize_height,
+        cell_size=_parse_pair(args.cell_size),
+        padding=args.padding,
+        pixel_art=args.pixel_art,
+        out_cols=args.out_cols,
+    )
+    os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
+    sheet.save(args.output)
+
+    if args.gif_out:
+        save_preview_gif(frames, args.gif_out, fps=args.fps)
+    if args.godot_tres:
+        write_godot_tres(args.godot_tres, os.path.basename(args.output), meta, anim_name=args.anim_name, fps=args.fps)
+    if args.json_out:
+        with open(args.json_out, "w", encoding="utf-8") as f:
+            json.dump(meta, f, indent=2)
+
+    print(json.dumps(meta, indent=2))
+
+
+if __name__ == "__main__":
+    main()
