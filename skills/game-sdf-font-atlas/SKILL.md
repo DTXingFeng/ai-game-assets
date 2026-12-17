@@ -1,21 +1,6 @@
 ---
 name: game-sdf-font-atlas
-description: >-
-  Generate resolution-independent Signed Distance Field (SDF) font atlases from
-  TrueType/OpenType (.ttf/.otf) fonts using oversampled rasterization, exact
-  dual Euclidean Distance Transforms (inside_dist - outside_dist normalized by
-  spread with 128 = exact edge), and MaxRects Best-Short-Side-Fit (BSSF)
-  Power-of-Two (POT) bin packing. Exports 8-bit grayscale SDF PNG atlases,
-  standard AngelCode BMFont (.fnt) descriptors (info/common/page/char/kerning)
-  for Godot 4 FontFile/BMFont and Phaser, and engine-agnostic JSON metrics
-  (top-left & OpenGL/Unity UVs, bearings, advances, kerning), plus a 3x
-  anti-aliased SDF shader preview with outline and drop shadow. Use when the
-  user wants to generate SDF font atlases, convert TTF/OTF fonts to BMFont .fnt
-  files, build crisp scalable game UI text with outlines or drop shadows, pack
-  POT glyph atlases, or prepare SDF/bitmap fonts for Godot 4, Unity TextMeshPro,
-  or Phaser (SDF字体图集生成, 有符号距离场字体, 距离场字体渲染, BMFont导出,
-  AngelCode .fnt字体格式, 字体图集打包, MaxRects装箱, 二次幂字体贴图, 字体描边投影,
-  无锯齿缩放字体, Godot 4 FontFile字体, Unity TextMeshPro字体, Phaser位图字体).
+description: Generate Signed Distance Field (SDF) bitmap font atlases from TTF/OTF fonts using oversampled dual Euclidean Distance Transforms (128 = exact edge), POT MaxRects BSSF packing, AngelCode BMFont (.fnt) and JSON metrics export, plus 3x analytic outline/drop-shadow previews for Godot 4 FontFile, Unity TextMeshPro, and Phaser/PixiJS. Use when the user wants to generate SDF or bitmap font atlases, export BMFont .fnt files, fix blurry scaled game UI text, or add crisp shader outlines and drop shadows to game fonts (SDF字体图集, 有向距离场字体, 位图字体打包, BMFont .fnt导出, 游戏UI字体防锯齿, Godot/Unity/Phaser字体图集).
 ---
 
 # Game SDF Font Atlas Generator
@@ -57,6 +42,8 @@ python3 scripts/sdf_font_atlas.py generate \
   --padding 2 \
   --charset ascii
 ```
+
+For Chinese/CJK game UI fonts (including `.ttc` font collections such as `NotoSansCJK-Bold.ttc`), pass `--font-index` (e.g. `2` for Simplified Chinese SC), use `--charset ascii+cjk-game` (built-in 460+ ASCII + common Chinese RPG/UI glyphs), or pass `--charset-file ./localization_strings.txt` to extract every unique character from your game's localization table automatically.
 
 Omit `--font` to auto-discover a clean system TrueType font. Outputs:
 - `font_sdf.png` — 8-bit grayscale SDF atlas (`128 = edge`).

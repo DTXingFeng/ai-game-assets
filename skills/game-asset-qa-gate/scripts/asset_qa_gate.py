@@ -378,8 +378,23 @@ def check_3d(
         boundary_edges = 0
 
     is_watertight = bool(mesh.is_watertight)
-    components = mesh.split(only_watertight=False)
-    island_count = int(len(components))
+    if len(mesh.faces) > 0 and len(mesh.vertices) > 0:
+        from scipy.sparse import csr_matrix
+        from scipy.sparse.csgraph import connected_components as _cc
+        _b = mesh.bounds
+        _diag = float(np.linalg.norm(_b[1] - _b[0]))
+        _eps = max(1e-6, _diag * 1e-5)
+        _q = np.round(np.asarray(mesh.vertices, dtype=np.float64) / _eps).astype(np.int64)
+        _, _inv = np.unique(_q, axis=0, return_inverse=True)
+        _qf = _inv[mesh.faces]
+        _nu = int(_inv.max()) + 1
+        _r = np.concatenate([_qf[:, 0], _qf[:, 1], _qf[:, 2], _qf[:, 1], _qf[:, 2], _qf[:, 0]])
+        _c = np.concatenate([_qf[:, 1], _qf[:, 2], _qf[:, 0], _qf[:, 0], _qf[:, 1], _qf[:, 2]])
+        _adj = csr_matrix((np.ones(len(_r), dtype=np.int8), (_r, _c)), shape=(_nu, _nu))
+        island_count, _ = _cc(_adj, directed=False)
+        island_count = int(island_count)
+    else:
+        island_count = 0
 
     bounds = mesh.bounds
     bmin, bmax = bounds[0], bounds[1]

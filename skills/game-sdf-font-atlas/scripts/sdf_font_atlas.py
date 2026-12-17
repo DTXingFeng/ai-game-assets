@@ -303,15 +303,43 @@ class GlyphRecord:
     atlas_y: int = 0
 
 
-def parse_charset(spec: str) -> str:
-    """Resolve preset charset names or deduplicated custom character string."""
+CJK_GAME_UI_CHARS = (
+    "一二三四五六七八九十百千万亿零"
+    "暴击伤害生命魔法攻击防御等级经验金币任务背包装备技能地图设置"
+    "开始继续退出胜利失败骑士法师弓箭手战士刺客牧师剑盾弓杖甲靴盔"
+    "血量蓝量冷却连击闪避格挡治疗复活商店合成强化成就排行榜单人联机"
+    "中文测试你好世界游戏字体渲染描边投影无锯齿高清像素骨骼调色碰撞"
+    "确定取消返回加载存档读档剧情对话副本首领奖励掉落稀有史诗传说"
+    "普通困难地狱速度力量敏捷智力体力护甲抗性火焰冰霜雷电暗影神圣"
+    "自然剧毒风暴水流大地光明黑暗新版本更新完成进行中已解锁未解锁"
+    "主线支线日常限时活动商城充值抽奖领取使用出售丢弃锁定分解进阶"
+    "升级突破觉醒天赋符文宝石药水卷轴钥匙宝箱材料道具消耗品收藏品"
+    "当前最大最小总计剩余时间倒计时分数波次关卡章节大厅好友公会聊天"
+    "系统提示警告错误成功是否开启关闭音效音乐画质帧率语言按键操作"
+    "上下左右前后进退跳跃冲刺翻滚潜行交互拾取瞄准射击释放蓄力格斗"
+    "的了是在我有和就不人都一个上也很到说要去你会着没有看好好看"
+    "这那来大中小多好快慢强弱高低温冷热红橙黄绿青蓝紫黑白灰金银"
+    "！，。？：；（）【】《》“”‘’、·—…"
+)
+
+def parse_charset(spec: str, charset_file: Optional[str] = None) -> str:
+    """Resolve preset charset names, custom string, and optional UTF-8 charset file."""
     if spec == "ascii":
-        return "".join(chr(c) for c in range(32, 127))
-    if spec == "ascii-upper":
-        return " " + "".join(chr(c) for c in range(33, 97))
+        raw = "".join(chr(c) for c in range(32, 127))
+    elif spec == "ascii-upper":
+        raw = " " + "".join(chr(c) for c in range(33, 97))
+    elif spec == "ascii+cjk-game":
+        raw = "".join(chr(c) for c in range(32, 127)) + CJK_GAME_UI_CHARS
+    else:
+        raw = spec
+    if charset_file:
+        extra = Path(charset_file).read_text(encoding="utf-8")
+        raw = raw + extra
     seen = set()
     out = []
-    for ch in spec:
+    for ch in raw:
+        if ord(ch) in (9, 10, 13):
+            continue
         if ch not in seen:
             seen.add(ch)
             out.append(ch)
@@ -452,7 +480,7 @@ def extract_kerning_pairs(
 ) -> List[Tuple[int, int, int]]:
     """Extract non-zero kerning pairs using FreeType/HarfBuzz pair advance deltas."""
     # Only test printable non-space pairs to keep runtime fast
-    chars = [c for c in charset if not c.isspace()]
+    chars = [c for c in charset if not c.isspace() and ord(c) < 0x0370]
     single_adv = {c: float(hi_font.getlength(c)) for c in chars}
     pairs: List[Tuple[int, int, int]] = []
     for a in chars:
@@ -611,13 +639,15 @@ def generate_sdf_atlas(
     padding: int = 2,
     charset_spec: str = "ascii",
     max_size: int = 4096,
+    font_index: int = 0,
+    charset_file: Optional[str] = None,
 ) -> dict:
     resolved_font = font_path if font_path else discover_system_font()
     if not os.path.isfile(resolved_font):
         raise FileNotFoundError(f"Font file not found: {resolved_font}")
 
-    charset = parse_charset(charset_spec)
-    hi_font = ImageFont.truetype(resolved_font, int(round(font_size * oversample)))
+    charset = parse_charset(charset_spec, charset_file=charset_file)
+    hi_font = ImageFont.truetype(resolved_font, int(round(font_size * oversample)), index=font_index)
     ascent_hi, descent_hi = hi_font.getmetrics()
     ascent = ascent_hi / float(oversample)
     descent = descent_hi / float(oversample)
@@ -1097,7 +1127,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_gen.add_argument("--oversample", type=int, default=4, help="Rasterization oversampling factor (default: 4)")
     p_gen.add_argument("--spread", type=float, default=8.0, help="SDF spread radius in atlas px (default: 8.0)")
     p_gen.add_argument("--padding", type=int, default=2, help="Atlas packing gutter in px (default: 2)")
-    p_gen.add_argument("--charset", default="ascii", help="Character set string or preset ('ascii', 'ascii-upper')")
+    p_gen.add_argument("--charset", default="ascii", help="Character set string or preset ('ascii', 'ascii-upper', 'ascii+cjk-game')")
+    p_gen.add_argument("--charset-file", default=None, help="Optional UTF-8 text file whose unique characters are merged into charset")
+    p_gen.add_argument("--font-index", type=int, default=0, help="Font face index inside .ttc collections (e.g. 2 for NotoSansCJK SC)")
     p_gen.add_argument("--max-size", type=int, default=4096, help="Max POT atlas dimension (default: 4096)")
 
     p_prev = sub.add_parser("preview", help="Render 3x magnified text preview with AA, outline, and drop shadow")
@@ -1132,6 +1164,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             padding=args.padding,
             charset_spec=args.charset,
             max_size=args.max_size,
+            font_index=args.font_index,
+            charset_file=args.charset_file,
         )
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0

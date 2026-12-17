@@ -10,8 +10,8 @@ Convert a single transparent RGBA 2D character sprite into **animation-ready ske
 ## Core Technical Principles
 
 1. **Anatomical Silhouette Partitioning & Custom Mask Support**
-   - **`--preset humanoid`** automatically analyzes the foreground alpha silhouette to locate the symmetry axis, narrowest neck row, central crotch/pelvis split, and torso-vs-arm lateral runs (preserving hanging forearms/hands via connected-component labeling), partitioning the character into 6 clean parts: `torso`, `head`, `arm_l`, `arm_r`, `leg_l`, `leg_r` with ground-anchored `root` at bottom-center.
-   - **`--parts-json`** accepts arbitrary multi-bone hierarchies (quadrupeds, mechs, multi-segment arms/legs with elbows/knees, weapons, capes) using per-part mask PNGs, polygons, or bounding boxes, topologically sorted so parents always precede children.
+   - **`--preset humanoid`** is designed for clean **A-pose / T-pose** character silhouettes: it automatically locates the symmetry axis, narrowest neck row, central crotch/pelvis split, and upper-torso shoulder band (clamped to `[neck, neck + 0.36 * torso_h]` so hanging garments cannot drag shoulder pivots below the hips), partitioning the character into 6 parts (`torso`, `head`, `arm_l`, `arm_r`, `leg_l`, `leg_r`) with ground-anchored `root`.
+   - **`--parts-json`** is **strongly recommended for posed characters with overlapping props** (raised weapons, round shields, flowing capes, quadrupeds, mechs, multi-segment limbs): supply per-part mask PNGs, polygons, or bounding boxes with exact anatomical joint pivots, topologically sorted so parents always precede children.
 
 2. **Circular Joint-Cap Overlap Extension (Zero Seam Gaps up to ±45°)**
    - Slicing a limb along a straight line exposes triangular gaps as soon as the limb rotates around its joint pivot.

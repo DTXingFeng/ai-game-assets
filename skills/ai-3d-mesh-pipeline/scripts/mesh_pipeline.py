@@ -107,17 +107,24 @@ def split_connected_components_scipy(mesh: trimesh.Trimesh) -> List[trimesh.Trim
     if n_verts == 0 or n_faces == 0:
         return []
 
-    edges = mesh.edges
-    rows = np.concatenate([edges[:, 0], edges[:, 1]])
-    cols = np.concatenate([edges[:, 1], edges[:, 0]])
+    # Quantize 3D positions so UV/normal seam splits do not fragment one solid shell into false islands
+    bounds = mesh.bounds
+    diag = float(np.linalg.norm(bounds[1] - bounds[0]))
+    eps = max(1e-6, diag * 1e-5)
+    q = np.round(np.asarray(mesh.vertices, dtype=np.float64) / eps).astype(np.int64)
+    _, inv = np.unique(q, axis=0, return_inverse=True)
+    qf = inv[mesh.faces]
+    n_unique = int(inv.max()) + 1
+    rows = np.concatenate([qf[:, 0], qf[:, 1], qf[:, 2], qf[:, 1], qf[:, 2], qf[:, 0]])
+    cols = np.concatenate([qf[:, 1], qf[:, 2], qf[:, 0], qf[:, 0], qf[:, 1], qf[:, 2]])
     data = np.ones(len(rows), dtype=np.int8)
-    adj = csr_matrix((data, (rows, cols)), shape=(n_verts, n_verts))
+    adj = csr_matrix((data, (rows, cols)), shape=(n_unique, n_unique))
     n_comp, vert_labels = connected_components(adj, directed=False)
 
     if n_comp <= 1:
         return [mesh.copy()]
 
-    face_labels = vert_labels[mesh.faces[:, 0]]
+    face_labels = vert_labels[qf[:, 0]]
     components: List[trimesh.Trimesh] = []
     for comp_id in range(n_comp):
         face_idx = np.nonzero(face_labels == comp_id)[0]

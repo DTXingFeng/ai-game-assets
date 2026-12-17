@@ -1,18 +1,46 @@
 # AI Game Assets — Autonomous Game Asset Production Skills
 
-> **Goal:** Enable AI agents to **fully autonomously produce engine-ready game assets of all types** (2D, 3D, Physics Colliders, PBR Materials, Rigging, UI, SDF Fonts, VFX, Color Grading LUTs, Audio, Voice, Parallax, Texture Atlases) for **Godot 4, Unity, Unreal Engine, Spine, and Phaser/PixiJS**.
+> **Goal:** Enable AI agents to **fully autonomously produce engine-ready game assets of all types** (2D, 2.5D, 3D, Auto-Rigging, GPU Optimization, Physics Colliders, Terrain, HDRI Skyboxes, PBR Materials, UI, Bilingual CJK SDF Fonts, VFX, Color Grading LUTs, SFX, Voice Lip-Sync, Adaptive Music, Procedural WFC/BSP Levels, QA Gate, and Master Pipeline Orchestration) for **Godot 4, Unity, Unreal Engine, Spine, Tiled, FMOD, and Phaser/PixiJS**.
 
-Raw AI-generated assets (images, 3D meshes, SFX, TTS) almost always break in real game engines: mixels, broken 1px outlines, jittery sprite sheets, visible tile seams, baked lighting in albedo maps, floating 3D mesh debris, concave collider lag, dead-air audio latency, and inconsistent cross-asset color grading.
+Raw AI-generated assets (images, 3D meshes, SFX, BGM, TTS) almost always break in real game engines: mixels, broken 1px outlines, jittery sprite sheets, visible tile seams, baked lighting in albedo maps, floating 3D mesh debris, UV-seam tearing, concave collider lag, dead-air audio latency, and inconsistent cross-asset color grading.
 
-This repository packages **17 deterministic, self-tested engineering skills** following one autonomous closed-loop contract:
+This repository packages **26 deterministic, pure-Python, self-tested engineering skills** (`26/26 self-test PASS`, zero GPU / zero Blender required) following one autonomous closed-loop contract:
 
 ```text
-AI Raw Master  ──▶  Deterministic Local Pipeline  ──▶  Automated QA Gate (PASS/FAIL)  ──▶  Engine-Ready Export
-                            ▲                                       │
-                            └──────── auto-route & repair ──────────┘
+AI Raw Master  ──▶  Master Orchestrator (Auto-Route)  ──▶  Deterministic Local Pipelines  ──▶  Automated QA Gate  ──▶  Engine-Ready Export
+                                                                         ▲                             │
+                                                                         └──── auto-route & repair ────┘
 ```
 
-## Skill Catalog (17 Skills)
+## Visual Showcase
+
+### 1. Seamless Terrain Quilting & 16-Tile Dual-Grid Auto-Tiling (`seamless-terrain-tileset`)
+Efros-Freeman DP minimum-error seam carving around stones/foliage (zero blurry edge feathering) + 16-tile Dual-Grid corner brush sheet ready for Godot 4 / Unity Tilemaps:
+
+![Seamless Terrain & Dual-Grid Showcase](docs/showcase/01_seamless_terrain_dual_grid.png)
+
+### 2. Pixel-Perfect 1×1 Reconstruction, 2D Dynamic Normal Maps & Cutout Rigging (`ai-pixel-art-fixer` + `sprite-normal-map-gen` + `game-2d-rig-part-cutter`)
+FFT fractional-step phase locking + border-BFS background removal → alpha-padded EDT tangent-space normal maps → anatomical 6-part Spine/Godot `Skeleton2D` cutout with circular joint-cap overlap:
+
+![Pixel Art, Normal Map & 2D Rig Showcase](docs/showcase/02_pixel_art_normal_rig.png)
+
+### 3. Jitter-Free Sprite Sheet Stabilization (`ai-spritesheet-stabilizer`)
+Border-BFS green-screen chroma key (preserving interior green armor/cloaks) + integer-pixel bottom-center foot-baseline locking:
+
+![Stabilized Sprite Sheet GIF](docs/showcase/03_spritesheet_stabilized.gif)
+
+### 4. 2.5D Isometric Tiles, Hydraulic-Eroded 3D Terrain, HDRI Skyboxes & WFC/BSP NavMesh Levels
+2:1 dimetric cliff tiles (`game-isometric-tile-pipeline`), 16-bit eroded terrain + normalized RGBA splatmaps (`game-3d-terrain-heightmap-splat`), Greg Ward Radiance `.hdr` cubemaps (`game-hdri-skybox-pipeline`), and deterministic BSP/WFC levels with greedy merged AABBs & A* playability guarantee (`game-wfc-level-navmesh`):
+
+![World, Terrain, HDRI & Level Showcase](docs/showcase/04_world_terrain_hdri_level.png)
+
+## Skill Catalog (26 Skills)
+
+### Master Orchestration & Autonomous QA Gate
+| Skill | What It Solves | Engine Outputs |
+| :--- | :--- | :--- |
+| [`game-asset-pipeline-orchestrator`](skills/game-asset-pipeline-orchestrator/SKILL.md) | Auto-classifies single files or mixed directories across 11 asset profiles, chains sibling skill pipelines, and runs automated QA gating | Unified `pipeline_report.json` + `pipeline_summary.md` + all engine artifacts |
+| [`game-asset-qa-gate`](skills/game-asset-qa-gate/SKILL.md) | Cross-domain quantitative validation across 2D, pixel art, seamless tiles, normals, 3D GLB/OBJ meshes & WAV audio against Godot/Unity/Unreal/glTF specs | Structured `PASS/WARN/FAIL` JSON with exact `recommended_skill` & `repair_command` |
 
 ### 2D Sprites, Rigging, Scenes & Atlases
 | Skill | What It Solves | Engine Outputs |
@@ -20,44 +48,54 @@ AI Raw Master  ──▶  Deterministic Local Pipeline  ──▶  Automated QA 
 | [`seamless-terrain-tileset`](skills/seamless-terrain-tileset/SKILL.md) | Image Quilting DP seam carving, cross-seam inpainting masks & 16-tile Dual-Grid auto-tiling | Seamless PNG, 16-tile Dual-Grid sheet |
 | [`ai-pixel-art-fixer`](skills/ai-pixel-art-fixer/SKILL.md) | Full-res border-BFS bg removal, FFT fractional-step phase locking, 2-stage reconstruction, foreground K-Means++ palette | Native 1×1 PNG, strict N-color / hex palette |
 | [`ai-spritesheet-stabilizer`](skills/ai-spritesheet-stabilizer/SKILL.md) | Sheet slicing, border-BFS chroma-key (preserves green armor/cloaks), integer-pixel foot baseline locking | Stabilized PNG atlas, preview GIF, Godot 4 `SpriteFrames` `.tres`, Unity/Phaser JSON |
-| [`game-2d-rig-part-cutter`](skills/game-2d-rig-part-cutter/SKILL.md) | Automatic anatomical silhouette cutting + circular joint-cap overlap padding (zero seam gaps at ±45° rotation) | Trimmed part PNGs, Spine `skeleton.json`, Godot 4 `Skeleton2D`/`Bone2D` `.tscn` |
+| [`game-2d-rig-part-cutter`](skills/game-2d-rig-part-cutter/SKILL.md) | Automatic anatomical silhouette cutting (with cape-safe shoulder clamping) + circular joint-cap overlap padding (zero seam gaps at ±45° rotation) | Trimmed part PNGs, Spine `skeleton.json`, Godot 4 `Skeleton2D`/`Bone2D` `.tscn` |
 | [`game-2d-parallax-pipeline`](skills/game-2d-parallax-pipeline/SKILL.md) | 1D horizontal Efros-Freeman DP seam carving (preserves horizon & alpha) + Beer-Lambert atmospheric depth grading | Seamless parallax strips, Godot 4 `Parallax2D` `.tscn`, Unity JSON |
 | [`game-texture-atlas-packer`](skills/game-texture-atlas-packer/SKILL.md) | MaxRects BSSF bin packing, transparent trim with pivot preservation, 1–2px edge extrusion, POT sizing | POT `atlas.png`, TexturePacker JSON Hash, Godot 4 `AtlasTexture` `.tres`, Unity JSON |
-
-### 3D Meshes, Physics Colliders & Materials
-| Skill | What It Solves | Engine Outputs |
-| :--- | :--- | :--- |
-| [`ai-3d-mesh-pipeline`](skills/ai-3d-mesh-pipeline/SKILL.md) | Floating debris pruning, non-manifold/normal repair, `+Y` up / `-Z` forward, metric scaling, bottom-center pivot grounding, QEM LOD0–LOD2 | Cleaned `.glb`/`.obj`, LOD0/LOD1/LOD2 chains, Unity `LODGroup` bundle |
-| [`game-3d-collider-pipeline`](skills/game-3d-collider-pipeline/SKILL.md) | Cheapest-primitive fitting (OBB/AABB/Sphere/Capsule) + CoACD-inspired concavity-driven convex decomposition (≤255 tris PhysX compliant) | Godot `-convcolonly` GLB, Unreal `UCX_` GLB, Unity compound `colliders.json` |
-| [`pbr-material-extractor`](skills/pbr-material-extractor/SKILL.md) | Log-luminance frequency-separation de-lighting (Albedo) + seamless wrap-safe Normal (OpenGL/DirectX), Height, Roughness, Metallic, Cavity AO | Albedo/Normal/Height/Roughness/Metallic/AO, glTF/Godot/Unreal `orm.png`, Unity `MaskMap`, Godot `.tres` |
 | [`sprite-normal-map-gen`](skills/sprite-normal-map-gen/SKILL.md) | Alpha-padded exact EDT quarter-circle bevel + luminance micro-detail tangent-space normal/height/specular maps with per-frame sheet isolation | 2D Normal, Height & Specular PNGs for Godot `CanvasTexture` / Unity URP 2D |
 
-### UI, Fonts, VFX & Color Grading
+### 2.5D Isometric, Impostors & Procedural Levels
+| Skill | What It Solves | Engine Outputs |
+| :--- | :--- | :--- |
+| [`game-isometric-tile-pipeline`](skills/game-isometric-tile-pipeline/SKILL.md) | 2:1 dimetric diamond ground projection, 3D cliff extrusion, and lossless `N×M` vertical building strip slicing for Y-sort depth ordering | Godot 4 `TileSet` `.tres` (`tile_shape = 1`), Tiled `.tsx`, Unity Isometric JSON |
+| [`game-3d-to-2d-impostor-baker`](skills/game-3d-to-2d-impostor-baker/SKILL.md) | Pure-Python orthographic Z-buffer multi-angle turntable renderer (8/16 directions) for 2.5D sprites & distant LOD impostors | Synchronized Albedo + Normal + Depth sheets, turntable GIF, Godot `SpriteFrames` `.tres` |
+| [`game-wfc-level-navmesh`](skills/game-wfc-level-navmesh/SKILL.md) | Deterministic Wave Function Collapse + BSP Dungeon generator with guaranteed A* solvability and greedy AABB wall collider merging (`-67%` to `-95%` colliders) | Tiled `.tmx`, Godot 4 `TileMapLayer` + `NavigationRegion2D` `.tscn`, NavMesh JSON |
+
+### 3D Meshes, Auto-Rigging, GPU Optimization, Colliders, Terrain, HDRI & PBR
+| Skill | What It Solves | Engine Outputs |
+| :--- | :--- | :--- |
+| [`ai-3d-mesh-pipeline`](skills/ai-3d-mesh-pipeline/SKILL.md) | UV-seam-safe spatial debris pruning, non-manifold/normal repair, `+Y` up / `-Z` forward, metric scaling, bottom-center pivot grounding, QEM LOD0–LOD2 | Cleaned `.glb`/`.obj`, LOD0/LOD1/LOD2 chains, Unity `LODGroup` bundle |
+| [`game-3d-humanoid-autorig`](skills/game-3d-humanoid-autorig/SKILL.md) | Pure-Python 19-bone Mixamo/Godot/Unity humanoid auto-rigging, Laplacian-diffused skinning weights (`sum==1.0`), exact `inverseBindMatrices`, procedural `Idle`/`Walk` clips | Spec-compliant skinned binary glTF 2.0 `.glb` + `rig_manifest.json` |
+| [`game-3d-gltf-optimizer`](skills/game-3d-gltf-optimizer/SKILL.md) | Attribute-preserving vertex deduplication, Tom Forsyth post-transform vertex cache optimization (ACMR `-48%` to `-76%`), monotonic vertex fetch, 4×4 POT multi-material atlas merging | Single-draw-call `optimized.glb`, KTX2-ready POT `atlas_albedo.png`, `opt_manifest.json` |
+| [`game-3d-collider-pipeline`](skills/game-3d-collider-pipeline/SKILL.md) | Cheapest-primitive fitting (OBB/AABB/Sphere/Capsule) + CoACD-inspired concavity-driven convex decomposition (`≤255` tris PhysX compliant) | Godot `-convcolonly` GLB, Unreal `UCX_` GLB, Unity compound `colliders.json` |
+| [`game-3d-terrain-heightmap-splat`](skills/game-3d-terrain-heightmap-splat/SKILL.md) | Vectorized particle hydraulic & thermal erosion, 16-bit de-terracing, tangent Normal/AO baking, strictly normalized RGBA biome splatmaps (`R+G+B+A == 255`) | 16-bit PNG & `.r16` heightmaps, Normal/AO/Splatmap for Unity/Unreal/Godot Terrain3D |
+| [`game-hdri-skybox-pipeline`](skills/game-hdri-skybox-pipeline/SKILL.md) | ±180° wrap seam repair, pole de-pinching, inverse sRGB + hotspot HDR expansion, 6-face cubemap projection, cosine-convolved diffuse irradiance IBL | Radiance `.hdr` (RGBE), 6 cubemap faces + cross, diffuse irradiance `.hdr`, Godot `.tres` |
+| [`pbr-material-extractor`](skills/pbr-material-extractor/SKILL.md) | Log-luminance frequency-separation de-lighting (Albedo) + seamless wrap-safe Normal (OpenGL/DirectX), Height, Roughness, Metallic, Cavity AO | Albedo/Normal/Height/Roughness/Metallic/AO, glTF/Godot/Unreal `orm.png`, Unity `MaskMap`, Godot `.tres` |
+
+### UI, Bilingual SDF Fonts, VFX & Color Grading
 | Skill | What It Solves | Engine Outputs |
 | :--- | :--- | :--- |
 | [`game-ui-icon-pipeline`](skills/game-ui-icon-pipeline/SKILL.md) | Auto 9-slice margin detection + redundant center trimming; icon sheet slicing, border-BFS bg removal, optical visual-weight centering, EDT outline/shadow | Compact 9-slice PNG, Godot 4 `StyleBoxTexture` `.tres`, Unity `spriteBorder` JSON, normalized icon pack |
-| [`game-sdf-font-atlas`](skills/game-sdf-font-atlas/SKILL.md) | Oversampled dual-EDT Signed Distance Field font atlas + MaxRects POT packing + analytic 3× outline/shadow preview | `font_sdf.png`, AngelCode BMFont `.fnt`, JSON metrics (Godot / Unity TMP / Phaser) |
+| [`game-sdf-font-atlas`](skills/game-sdf-font-atlas/SKILL.md) | Oversampled dual-EDT Signed Distance Field font atlas with `.ttc` font-index & bilingual `ascii+cjk-game` support + MaxRects POT packing | `font_sdf.png`, AngelCode BMFont `.fnt`, JSON metrics (Godot / Unity TMP / Phaser) |
 | [`game-vfx-flipbook-pipeline`](skills/game-vfx-flipbook-pipeline/SKILL.md) | Black-background Unmult alpha extraction + RGB edge dilation (zero dark halos), SubUV centroid alignment & cosine loop crossfade, periodic 4-channel RGBA noise pack | Straight-alpha VFX PNG, looping SubUV sheet + Godot/Unity/Unreal JSON, RGBA shader noise pack |
 | [`game-color-lut-pipeline`](skills/game-color-lut-pipeline/SKILL.md) | Reinhard CIE Lab concept-art color transfer + 3-way lift/gamma/gain + ACES Narkowicz filmic curve baked into 3D LUTs for cross-asset art unification | Godot/Unreal `256×16` strip PNG, Unity `1024×32` strip & Adobe `.cube` 3D LUT |
 
-### Audio, Music & NPC Voice
+### Audio, Adaptive Music & NPC Voice
 | Skill | What It Solves | Engine Outputs |
 | :--- | :--- | :--- |
 | [`game-audio-sfx-pipeline`](skills/game-audio-sfx-pipeline/SKILL.md) | Leading/trailing silence trim, short-SFX RMS/peak matching, 3D mono downmix, equal-power crossfade ambient loops, BPM bar-grid cuts, micro-pitch SFX variations | Clean mono/stereo WAVs, seamless loops, randomized SFX variation sets |
 | [`game-voice-dialogue-pipeline`](skills/game-voice-dialogue-pipeline/SKILL.md) | 80Hz rumble removal, adaptive soft noise gate, breath-padded trim, ITU-R BS.1770 `-16 LUFS` normalization, `-1.0 dBTP` limiting, 30fps Preston Blair viseme estimation | Broadcast-consistent mono dialogue WAVs + Rhubarb-compatible lip-sync JSON |
-
-### Autonomous QA Gate (Self-Healing Closed Loop)
-| Skill | What It Solves | Engine Outputs |
-| :--- | :--- | :--- |
-| [`game-asset-qa-gate`](skills/game-asset-qa-gate/SKILL.md) | Cross-domain quantitative validation across 2D, pixel art, seamless tiles, normals, 3D GLB/OBJ meshes & WAV audio against Godot/Unity/Unreal/glTF specs | Structured `PASS/WARN/FAIL` JSON with exact `recommended_skill` & `repair_command` |
+| [`game-adaptive-music-stems`](skills/game-adaptive-music-stems/SKILL.md) | Exact sample-accurate bar-grid loop slicing with equal-power wrap crossfade (`0` click), zero-phase LR4 vertical intensity stems, `-14 LUFS` / `-1.0 dBTP` mastering | Godot 4.3+ `AudioStreamInteractive` & `AudioStreamSynchronized` `.tres`, FMOD/Unity cue manifest |
 
 ## Quick Start
 
 ```bash
 pip install -r requirements.txt
 
-# Verify all 17 skills in one command
+# Verify all 26 skills in one command
 python3 scripts/run_all_self_tests.py
+
+# Run the master orchestrator on any raw asset or mixed directory
+python3 skills/game-asset-pipeline-orchestrator/scripts/asset_orchestrator.py run ./raw_assets --output-dir ./ready_assets
 ```
 
 ## License

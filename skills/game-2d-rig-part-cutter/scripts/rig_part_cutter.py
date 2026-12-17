@@ -256,17 +256,23 @@ def partition_humanoid_silhouette(
             cleaned_masks[part_names[int(nearest_idx[py_o, px_o])]][py_o, px_o] = True
 
     # 5. Compute anatomical joint pivots and distal tips
+    torso_h = max(8.0, y_hip - y_neck)
+    sh_min_y = y_neck + 0.08 * torso_h
+    sh_max_y = y_neck + 0.36 * torso_h
+
     def _shoulder_y(arm_m: np.ndarray, edge_x: float, side: int, fallback_y: float) -> float:
-        # Find vertical midpoint of the proximal arm-to-torso attachment band
-        band_w = max(6.0, 0.04 * fw)
+        # Restrict attachment search strictly to upper-torso shoulder zone (never fooled by capes/skirts)
+        band_w = max(6.0, 0.05 * fw)
+        upper_zone = (yy >= y_neck) & (yy <= y_neck + 0.45 * torso_h)
         if side < 0:
-            near = arm_m & (xx >= edge_x - band_w) & (xx <= edge_x + 2.0)
+            near = arm_m & upper_zone & (xx >= edge_x - band_w) & (xx <= edge_x + 2.0)
         else:
-            near = arm_m & (xx >= edge_x - 2.0) & (xx <= edge_x + band_w)
+            near = arm_m & upper_zone & (xx >= edge_x - 2.0) & (xx <= edge_x + band_w)
         ays, _ = np.where(near)
         if len(ays) >= 4:
-            return float(np.median(ays))
-        return fallback_y
+            val = float(np.percentile(ays, 35))
+            return float(np.clip(val, sh_min_y, sh_max_y))
+        return float(np.clip(fallback_y, sh_min_y, sh_max_y))
 
     y_shoulder_default = y_neck + 0.20 * (y_hip - y_neck)
     y_shoulder_l = _shoulder_y(cleaned_masks["arm_l"], x_torso_l, -1, y_shoulder_default)
