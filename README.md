@@ -4,10 +4,10 @@
 
 Raw AI-generated assets (images, 3D meshes, SFX, BGM, TTS) almost always break in real game engines: mixels, broken 1px outlines, jittery sprite sheets, visible tile seams, baked lighting in albedo maps, floating 3D mesh debris, UV-seam tearing, concave collider lag, dead-air audio latency, and inconsistent cross-asset color grading.
 
-This repository packages **26 deterministic, pure-Python, self-tested engineering skills** (`26/26 self-test PASS`, zero GPU / zero Blender required) following one autonomous closed-loop contract:
+This repository packages **27 pure-Python, self-tested skills** (`27/27 self-test PASS`, zero GPU / zero Blender required for downstream processing, plus an agent-native upstream bridge for local ComfyUI & cloud APIs) following one autonomous closed-loop contract:
 
 ```text
-AI Raw Master  ──▶  Master Orchestrator (Auto-Route)  ──▶  Deterministic Local Pipelines  ──▶  Automated QA Gate  ──▶  Engine-Ready Export
+Local ComfyUI / Cloud API (comfyui-cloud-bridge)  ──▶  Master Orchestrator  ──▶  Deterministic Pipelines  ──▶  Automated QA Gate  ──▶  Engine Export
                                                                          ▲                             │
                                                                          └──── auto-route & repair ────┘
 ```
@@ -34,11 +34,12 @@ Border-BFS green-screen chroma key (preserving interior green armor/cloaks) + in
 
 ![World, Terrain, HDRI & Level Showcase](docs/showcase/04_world_terrain_hdri_level.png)
 
-## Skill Catalog (26 Skills)
+## Skill Catalog (27 Skills)
 
-### Master Orchestration & Autonomous QA Gate
+### Upstream Generation Bridge, Master Orchestration & Autonomous QA Gate
 | Skill | What It Solves | Engine Outputs |
 | :--- | :--- | :--- |
+| [`comfyui-cloud-bridge`](skills/comfyui-cloud-bridge/SKILL.md) | Agent-native upstream image/animation bridge replacing built-in cloud image gen with local ComfyUI or optional cloud REST APIs (runtime discovery, workflow inspection, dynamic node patching, optional `catalog.json`) | Raw images/masks/frames + `gen_manifest.json` feeding downstream skills |
 | [`game-asset-pipeline-orchestrator`](skills/game-asset-pipeline-orchestrator/SKILL.md) | Auto-classifies single files or mixed directories across 11 asset profiles, chains sibling skill pipelines, and runs automated QA gating | Unified `pipeline_report.json` + `pipeline_summary.md` + all engine artifacts |
 | [`game-asset-qa-gate`](skills/game-asset-qa-gate/SKILL.md) | Cross-domain quantitative validation across 2D, pixel art, seamless tiles, normals, 3D GLB/OBJ meshes & WAV audio against Godot/Unity/Unreal/glTF specs | Structured `PASS/WARN/FAIL` JSON with exact `recommended_skill` & `repair_command` |
 
@@ -91,7 +92,7 @@ Border-BFS green-screen chroma key (preserving interior green armor/cloaks) + in
 ```bash
 pip install -r requirements.txt
 
-# Verify all 26 skills in one command
+# Verify all 27 skills in one command
 python3 scripts/run_all_self_tests.py
 
 # Run the master orchestrator on any raw asset or mixed directory
