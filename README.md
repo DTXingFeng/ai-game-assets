@@ -4,7 +4,7 @@
 
 Raw AI-generated assets (images, 3D meshes, SFX, BGM, TTS) almost always break in real game engines: mixels, broken 1px outlines, jittery sprite sheets, visible tile seams, baked lighting in albedo maps, floating 3D mesh debris, UV-seam tearing, concave collider lag, dead-air audio latency, and inconsistent cross-asset color grading.
 
-This repository packages **27 pure-Python, self-tested skills** (`27/27 self-test PASS`, zero GPU / zero Blender required for downstream processing, plus an agent-native upstream bridge for local ComfyUI & cloud APIs) following one autonomous closed-loop contract:
+This repository packages **28 pure-Python, self-tested skills** (`28/28 self-test PASS`, zero GPU / zero Blender required for downstream processing, plus an agent-native upstream bridge for local ComfyUI & cloud APIs) following one autonomous closed-loop contract:
 
 ```text
 Local ComfyUI / Cloud API (comfyui-cloud-bridge)  ──▶  Master Orchestrator  ──▶  Deterministic Pipelines  ──▶  Automated QA Gate  ──▶  Engine Export
@@ -34,20 +34,21 @@ Border-BFS green-screen chroma key (preserving interior green armor/cloaks) + in
 
 ![World, Terrain, HDRI & Level Showcase](docs/showcase/04_world_terrain_hdri_level.png)
 
-## Skill Catalog (27 Skills)
+## Skill Catalog (28 Skills)
 
 ### Upstream Generation Bridge, Master Orchestration & Autonomous QA Gate
 | Skill | What It Solves | Engine Outputs |
 | :--- | :--- | :--- |
 | [`comfyui-cloud-bridge`](skills/comfyui-cloud-bridge/SKILL.md) | Agent-native upstream image/animation bridge replacing built-in cloud image gen with local ComfyUI or optional cloud REST APIs (runtime discovery, workflow inspection, dynamic node patching, optional `catalog.json`) | Raw images/masks/frames + `gen_manifest.json` feeding downstream skills |
 | [`game-asset-pipeline-orchestrator`](skills/game-asset-pipeline-orchestrator/SKILL.md) | Auto-classifies single files or mixed directories across 11 asset profiles, chains sibling skill pipelines, and runs automated QA gating | Unified `pipeline_report.json` + `pipeline_summary.md` + all engine artifacts |
+| [`game-balance-simulator`](skills/game-balance-simulator/SKILL.md) | Queueing Theory steady-state (`rho = lambda / mu`), Weber-Fechner upgrade JND (`>= +12%`), Valve Flow Sawtooth pacing check & 600-run Monte Carlo build simulator (`P90/P10`, strategy differentiation) | `balance_report.json`, `balance_summary.md`, optional `balance_dashboard.png` |
 | [`game-asset-qa-gate`](skills/game-asset-qa-gate/SKILL.md) | Cross-domain quantitative validation across 2D, pixel art, seamless tiles, normals, 3D GLB/OBJ meshes & WAV audio against Godot/Unity/Unreal/glTF specs | Structured `PASS/WARN/FAIL` JSON with exact `recommended_skill` & `repair_command` |
 
 ### 2D Sprites, Rigging, Scenes & Atlases
 | Skill | What It Solves | Engine Outputs |
 | :--- | :--- | :--- |
 | [`seamless-terrain-tileset`](skills/seamless-terrain-tileset/SKILL.md) | Image Quilting DP seam carving, cross-seam inpainting masks & 16-tile Dual-Grid auto-tiling | Seamless PNG, 16-tile Dual-Grid sheet |
-| [`ai-pixel-art-fixer`](skills/ai-pixel-art-fixer/SKILL.md) | Full-res border-BFS bg removal, FFT fractional-step phase locking, 2-stage reconstruction, foreground K-Means++ palette | Native 1×1 PNG, strict N-color / hex palette |
+| [`ai-pixel-art-fixer`](skills/ai-pixel-art-fixer/SKILL.md) | Full-res border-BFS bg removal, FFT phase locking, perceptual OKLab foreground K-Means++ palette lock, contrast-protected highlight-preserving denoise (`keep_contrast`), optional 1px dark outline & safe margin | Native 1×1 PNG, OKLab-locked badge/sprite palette, optional dark outline |
 | [`ai-spritesheet-stabilizer`](skills/ai-spritesheet-stabilizer/SKILL.md) | Sheet slicing, border-BFS chroma-key (preserves green armor/cloaks), integer-pixel foot baseline locking | Stabilized PNG atlas, preview GIF, Godot 4 `SpriteFrames` `.tres`, Unity/Phaser JSON |
 | [`game-2d-rig-part-cutter`](skills/game-2d-rig-part-cutter/SKILL.md) | Automatic anatomical silhouette cutting (with cape-safe shoulder clamping) + circular joint-cap overlap padding (zero seam gaps at ±45° rotation) | Trimmed part PNGs, Spine `skeleton.json`, Godot 4 `Skeleton2D`/`Bone2D` `.tscn` |
 | [`game-2d-parallax-pipeline`](skills/game-2d-parallax-pipeline/SKILL.md) | 1D horizontal Efros-Freeman DP seam carving (preserves horizon & alpha) + Beer-Lambert atmospheric depth grading | Seamless parallax strips, Godot 4 `Parallax2D` `.tscn`, Unity JSON |
@@ -92,7 +93,7 @@ Border-BFS green-screen chroma key (preserving interior green armor/cloaks) + in
 ```bash
 pip install -r requirements.txt
 
-# Verify all 27 skills in one command
+# Verify all 28 skills in one command
 python3 scripts/run_all_self_tests.py
 
 # Run the master orchestrator on any raw asset or mixed directory
