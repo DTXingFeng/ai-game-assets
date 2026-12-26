@@ -716,7 +716,7 @@ def process_terrain(
     png16_path = out_dir / "heightmap_16bit.png"
     r16_path = out_dir / "heightmap.r16"
 
-    Image.fromarray(height_u16, mode="I;16").save(png16_path)
+    Image.fromarray(height_u16).save(png16_path)
     height_u16.astype("<u2").tofile(r16_path)
 
     # 4. Derived maps

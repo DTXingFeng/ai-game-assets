@@ -210,52 +210,62 @@ def stabilize_spritesheet(
                 s["crop"] = np.array(pil_c, dtype=np.uint8)
                 s["w"], s["h"] = new_w, target_h
 
+    if padding < 0 or not 0 < baseline_ratio <= 1:
+        raise ValueError("padding must be non-negative and baseline_ratio in (0, 1].")
+    if anchor not in ("bottom-center", "center", "preserve-vertical"):
+        raise ValueError(f"Unsupported anchor mode: {anchor}")
+
     max_w = max(s["w"] for s in subjects)
-    max_h = max(s["h"] for s in subjects)
+    # The lowest original foot position is the ground reference. Include the
+    # entire motion envelope (not just the tallest cropped frame) when fitting.
+    ground = max(s["orig_y1"] for s in subjects)
+    for s in subjects:
+        s["lift"] = ground - s["orig_y1"] if anchor == "preserve-vertical" else 0
+    extent_h = max(s["h"] + s["lift"] for s in subjects)
 
     if cell_size is not None:
         cw, ch = cell_size
     else:
         cw = max_w + padding * 2
-        if anchor == "bottom-center":
-            # Ensure baseline_ratio leaves room at top and bottom
-            ch = max(int(np.ceil((max_h + padding) / max(baseline_ratio, 0.5))), max_h + padding * 2)
-        else:
-            ch = max_h + padding * 2
+        ch = extent_h + padding * 2
+        if anchor != "center":
+            ch = max(ch, int(np.ceil((extent_h + padding) / baseline_ratio)))
 
-    # Anchor placement using strict integer-pixel pivots
+    if cw <= 2 * padding or ch <= 2 * padding:
+        raise ValueError("Cell dimensions must leave a positive area inside padding.")
+    baseline_y = (
+        ch // 2 if anchor == "center"
+        else min(ch - padding, max(padding + 1, int(round(ch * baseline_ratio))))
+    )
+    available_h = ch - 2 * padding if anchor == "center" else baseline_y - padding
+    # One scale for the whole animation, including its original vertical
+    # offsets. Independent per-frame resizing causes both scale and motion jitter.
+    scale = min(1.0, (cw - 2 * padding) / max_w, available_h / extent_h)
+    resample = Image.Resampling.NEAREST if pixel_art else Image.Resampling.LANCZOS
     aligned_frames: list[Image.Image] = []
-    baseline_y = int(round(ch * baseline_ratio))
-    ref_orig_bottom = int(round(float(np.median([s["orig_y1"] for s in subjects]))))
 
     for s in subjects:
         canvas = np.zeros((ch, cw, 4), dtype=np.uint8)
         crop = s["crop"]
-        sw, sh = s["w"], s["h"]
+        sw = max(1, int(round(s["w"] * scale)))
+        lift = int(round(s["lift"] * scale))
+        # Round the two boundaries in the same coordinate system so their
+        # combined displacement and height never exceed the fitted envelope.
+        top = int(round((s["h"] + s["lift"]) * scale))
+        sh = max(1, top - lift)
+        if (sw, sh) != (s["w"], s["h"]):
+            crop = np.array(Image.fromarray(crop).resize((sw, sh), resample=resample), dtype=np.uint8)
 
-        # Scale down only if subject exceeds explicit user cell_size
-        if sw > cw or sh > ch:
-            scale = min(cw / float(sw), ch / float(sh))
-            resample = Image.Resampling.NEAREST if pixel_art else Image.Resampling.LANCZOS
-            sw = max(1, int(round(sw * scale)))
-            sh = max(1, int(round(sh * scale)))
-            crop = np.array(Image.fromarray(crop, mode="RGBA").resize((sw, sh), resample=resample), dtype=np.uint8)
-
-        px = int((cw - sw) // 2)
-        if anchor == "bottom-center":
-            py = int(baseline_y - sh)
-        elif anchor == "center":
-            py = int((ch - sh) // 2)
-        elif anchor == "preserve-vertical":
-            dy = s["orig_y1"] - ref_orig_bottom
-            py = int(baseline_y - sh + dy)
+        px = (cw - sw) // 2
+        if anchor == "center":
+            py = (ch - sh) // 2
         else:
-            raise ValueError(f"Unsupported anchor mode: {anchor}")
-
-        py = max(0, min(ch - sh, py))
-        px = max(0, min(cw - sw, px))
+            py = baseline_y - lift - sh
+        # A subpixel-size frame may round to zero height. Keep one pixel
+        # inside the padded cell without clipping a visible frame.
+        py = max(padding, py)
         canvas[py : py + sh, px : px + sw] = crop
-        aligned_frames.append(Image.fromarray(canvas, mode="RGBA"))
+        aligned_frames.append(Image.fromarray(canvas))
 
     n = len(aligned_frames)
     cols = out_cols if out_cols is not None else (grid[0] if grid is not None else n)
@@ -273,7 +283,7 @@ def stabilize_spritesheet(
             "y": r * ch,
             "w": cw,
             "h": ch,
-            "pivot": [0.5, baseline_ratio if anchor == "bottom-center" else 0.5],
+            "pivot": [0.5, baseline_y / ch if anchor != "center" else 0.5],
         })
 
     meta = {
@@ -284,6 +294,7 @@ def stabilize_spritesheet(
         "sheet_size": [cols * cw, rows * ch],
         "anchor": anchor,
         "baseline_y": baseline_y,
+        "scale": scale,
         "frames": frame_records,
     }
     return sheet, aligned_frames, meta
@@ -397,6 +408,26 @@ def self_test() -> None:
 
     assert max(bottoms) - min(bottoms) <= 1, f"Foot baseline jittered: {bottoms}"
     assert max(centers) - min(centers) <= 1.0, f"Horizontal center drifted: {centers}"
+
+    # Fixed cells must reserve the entire jump envelope and keep the
+    # reported baseline tied to the actual lowest foot, not a clamped edge.
+    jump = np.zeros((96, 3 * 64, 4), dtype=np.uint8)
+    for i, y in enumerate((35, 5, 35)):
+        jump[y:y + 55, i * 64 + 12:i * 64 + 52] = [220, 40, 80, 255]
+    for fixed in (None, (48, 64)):
+        for mode in ("bottom-center", "preserve-vertical"):
+            _, aligned, info = stabilize_spritesheet(
+                Image.fromarray(jump), grid=(3, 1), remove_bg=False,
+                anchor=mode, cell_size=fixed, padding=4, pixel_art=True,
+            )
+            bounds = [_tight_bbox(np.array(frame)) for frame in aligned]
+            assert all(b[0] >= 4 and b[1] >= 4 and
+                       b[2] <= info["cell_size"][0] - 4 and
+                       b[3] <= info["cell_size"][1] - 4 for b in bounds)
+            assert bounds[0][3] == bounds[2][3] == info["baseline_y"]
+            expected_lift = round(30 * info["scale"]) if mode == "preserve-vertical" else 0
+            assert bounds[0][3] - bounds[1][3] == expected_lift
+            assert info["frames"][0]["pivot"][1] == info["baseline_y"] / info["cell_size"][1]
 
     with tempfile.TemporaryDirectory() as tmp:
         png_p = os.path.join(tmp, "walk_clean.png")

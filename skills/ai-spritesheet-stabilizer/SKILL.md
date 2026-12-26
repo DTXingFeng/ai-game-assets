@@ -40,7 +40,7 @@ python3 scripts/spritesheet_stabilizer.py stabilize \
 
 - `--grid COLSxROWS`: Slices the input into an exact uniform grid (e.g. `4x2`, `8x1`). Omit `--grid` to auto-detect frame bounding boxes from transparency/background gaps when AI spacing is irregular.
 - `--anchor`: `bottom-center` (default for grounded characters), `center` (for projectiles/effects), or `preserve-vertical` (for jumps where Y bounce is intentional).
-- `--cell-size WxH`: Optional fixed output cell size (e.g. `128x128`). If omitted, automatically fits the largest stabilized frame plus `--padding` (default `8` px).
+- `--cell-size WxH`: Optional fixed output cell size (e.g. `128x128`). If omitted, automatically fits the full motion envelope plus `--padding` (default `8` px). Fixed cells use one shared scale for the sequence, reserving padding and preserving the jump trajectory relative to the lowest original foot position. The JSON reports the effective integer baseline and applied scale.
 - `--pixel-art`: Uses nearest-neighbor scaling when `--normalize-height` is enabled, keeping crisp 1px edges.
 
 ### Step 2: Inspect the Animated GIF Preview

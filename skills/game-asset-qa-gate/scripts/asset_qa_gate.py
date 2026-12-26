@@ -16,6 +16,8 @@ import argparse
 import json
 import math
 import os
+import shlex
+import subprocess
 import sys
 import tempfile
 import wave
@@ -33,10 +35,11 @@ import trimesh
 # ---------------------------------------------------------------------------
 
 ECOSYSTEM_SKILLS = {
+    "alpha-fringe": "python3 skills/game-asset-qa-gate/scripts/asset_qa_gate.py repair-alpha {path} --output {out}",
     "ai-pixel-art-fixer": "python3 skills/ai-pixel-art-fixer/scripts/pixel_fixer.py fix --input \"{path}\" --output \"{out}\"",
     "seamless-terrain-tileset": "python3 skills/seamless-terrain-tileset/scripts/terrain_tools.py quilt \"{path}\" \"{out}\"",
-    "sprite-normal-map-gen": "python3 skills/sprite-normal-map-gen/scripts/sprite_normals.py generate \"{path}\" -o \"{out}\"",
-    "ai-spritesheet-stabilizer": "python3 skills/ai-spritesheet-stabilizer/scripts/spritesheet_stabilizer.py stabilize \"{path}\" -o \"{out_dir}\"",
+    "sprite-normal-map-gen": "python3 skills/sprite-normal-map-gen/scripts/sprite_normals.py generate --input \"{path}\" --output \"{out}\"",
+    "ai-spritesheet-stabilizer": "python3 skills/ai-spritesheet-stabilizer/scripts/spritesheet_stabilizer.py stabilize --input \"{path}\" --output \"{out}\"",
     "pbr-material-extractor": "python3 skills/pbr-material-extractor/scripts/pbr_extractor.py extract \"{path}\" -o \"{out_dir}\"",
     "ai-3d-mesh-pipeline": "python3 skills/ai-3d-mesh-pipeline/scripts/mesh_pipeline.py clean \"{path}\" \"{out}\" --target-height 1.8",
     "ai-3d-mesh-pipeline-lod": "python3 skills/ai-3d-mesh-pipeline/scripts/mesh_pipeline.py lod \"{path}\" \"{out_dir}\"",
@@ -51,6 +54,10 @@ def _repair_cmd(skill_key: str, path: str) -> str:
     p = Path(path)
     out = str(p.with_name(f"{p.stem}_fixed{p.suffix}"))
     out_dir = str(p.parent / f"{p.stem}_fixed")
+    if skill_key == "alpha-fringe":
+        return ECOSYSTEM_SKILLS[skill_key].format(
+            path=shlex.quote(str(p)), out=shlex.quote(str(p.with_name(f"{p.stem}_fixed.png")))
+        )
     tmpl = ECOSYSTEM_SKILLS.get(skill_key, "")
     return tmpl.format(path=str(p), out=out, out_dir=out_dir)
 
@@ -111,6 +118,25 @@ def _default_2d_skill_for_hint(asset_hint: Optional[str]) -> str:
 # ---------------------------------------------------------------------------
 # 1. 2D Image / Sprite / Pixel Art / Seamless / Normal Map Validator
 # ---------------------------------------------------------------------------
+
+def repair_alpha_fringe(input_path: str, output_path: str) -> int:
+    """Fill the two-pixel exterior ring from the nearest alpha > 12 pixel.
+
+    Preserve dimensions, alpha, and every pixel of nonzero alpha. This is a
+    reversible RGB-only repair, not a crop or another spritesheet stabilization.
+    """
+    if Path(output_path).suffix.lower() != ".png":
+        raise ValueError("Alpha repair requires a lossless PNG output.")
+    with Image.open(input_path) as img:
+        rgba = np.array(img.convert("RGBA"), dtype=np.uint8)
+    opaque = rgba[..., 3] > 12
+    ring = ndimage.binary_dilation(opaque, iterations=2) & (rgba[..., 3] == 0)
+    if np.any(ring):
+        nearest = ndimage.distance_transform_edt(~opaque, return_distances=False, return_indices=True)
+        rgba[ring, :3] = rgba[nearest[0][ring], nearest[1][ring], :3]
+    Image.fromarray(rgba).save(output_path)
+    return int(np.count_nonzero(ring))
+
 
 def check_2d(
     input_path: str,
@@ -191,11 +217,7 @@ def check_2d(
         metrics["alpha_zero_nonzero_rgb_pct"] = round(nonzero_zero_alpha_pct, 3)
 
         if dirty_ring_pct > max_fringe_pct:
-            skill = "game-vfx-flipbook-pipeline" if asset_hint == "vfx" else (
-                "game-ui-icon-pipeline" if asset_hint == "ui" else (
-                    "ai-pixel-art-fixer" if pixel_art else fallback_skill
-                )
-            )
+            skill = "game-asset-qa-gate"
             violations.append({
                 "rule": "ALPHA_FRINGE_DIRTY_RGB",
                 "severity": "FAIL",
@@ -206,7 +228,7 @@ def check_2d(
                 "actual": round(dirty_ring_pct, 3),
                 "threshold": f"<= {max_fringe_pct}%",
                 "recommended_skill": skill,
-                "repair_command": _repair_cmd(skill, str(path)),
+                "repair_command": _repair_cmd("alpha-fringe", str(path)),
             })
 
     # 1c. Optional Pixel-Art FFT Grid SNR check
@@ -843,9 +865,20 @@ def run_self_test() -> int:
         r_bad_sprite = check_2d(str(p_bad_sprite), asset_hint="spritesheet")
         r_ok_sprite = check_2d(str(p_ok_sprite), asset_hint="spritesheet")
         assert r_bad_sprite["status"] == "FAIL", f"Expected FAIL for bad sprite: {r_bad_sprite}"
-        assert r_bad_sprite["recommended_skill"] == "ai-spritesheet-stabilizer"
+        assert r_bad_sprite["recommended_skill"] == "game-asset-qa-gate"
+        # Exercise the actual emitted command (with this interpreter).
+        command = shlex.split(r_bad_sprite["repair_command"])
+        repaired = p_bad_sprite.with_name(f"{p_bad_sprite.stem}_fixed.png")
+        subprocess.run([sys.executable, *command[1:]], check=True,
+                       cwd=Path(__file__).resolve().parents[3], capture_output=True)
+        repaired_pixels = np.array(Image.open(repaired))
+        assert np.array_equal(repaired_pixels[..., 3], bad_sprite[..., 3])
+        assert np.array_equal(repaired_pixels[circle_bad], bad_sprite[circle_bad])
+        repaired_report = check_2d(str(repaired), asset_hint="spritesheet")
+        assert repaired_report["status"] == "WARN"  # NPOT warning remains
+        assert repaired_report["metrics"]["alpha_fringe_ring_pct"] == 0.0
         assert r_ok_sprite["status"] == "PASS", f"Expected PASS for clean sprite: {r_ok_sprite}"
-        checks_summary.extend([r_bad_sprite, r_ok_sprite])
+        checks_summary.extend([r_bad_sprite, r_ok_sprite, repaired_report])
 
         # --- 2. 2D Pixel Art (FFT Grid SNR) ---
         # Defective: 256x256 blurry Gaussian smooth noise with soft semi-alpha
@@ -969,10 +1002,11 @@ def run_self_test() -> int:
 
         # --- 7. Audit Directory End-to-End ---
         audit_report = audit_dir(str(root))
-        assert audit_report["summary"]["total"] == 12, f"Expected 12 assets, got {audit_report['summary']}"
+        assert audit_report["summary"]["total"] == 13, f"Expected 13 assets, got {audit_report['summary']}"
         assert audit_report["summary"]["passed"] == 6, f"Expected 6 passed, got {audit_report['summary']}"
         assert audit_report["summary"]["failed"] == 6, f"Expected 6 failed, got {audit_report['summary']}"
-        assert abs(audit_report["summary"]["pass_rate"] - 0.5) < 1e-6
+        assert audit_report["summary"]["warned"] == 1
+        assert abs(audit_report["summary"]["pass_rate"] - round(6 / 13, 4)) < 1e-6
 
         output = {
             "self_test_status": "SELF-TEST PASSED",
@@ -1018,6 +1052,10 @@ def build_parser() -> argparse.ArgumentParser:
     p2d.add_argument("--min-fft-snr", type=float, default=5.0)
     p2d.add_argument("--max-wrap-ratio", type=float, default=2.2)
 
+    repair = sub.add_parser("repair-alpha", help="Repair transparent border RGB without changing alpha or geometry")
+    repair.add_argument("input")
+    repair.add_argument("--output", "-o", required=True)
+
     # check-3d
     p3d = sub.add_parser("check-3d", help="Validate 3D GLB/GLTF/OBJ mesh topology, pivot, and metric scale")
     p3d.add_argument("input", help="Path to 3D mesh file")
@@ -1058,6 +1096,12 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.command == "self-test":
         return run_self_test()
+
+    if args.command == "repair-alpha":
+        pixels = repair_alpha_fringe(args.input, args.output)
+        report = check_2d(args.output, pot_policy="ignore")
+        print(json.dumps({"repaired_pixels": pixels, "qa_report": report}, indent=2))
+        return 0 if report["status"] != "FAIL" else 1
 
     if args.command == "check-2d":
         report = check_2d(

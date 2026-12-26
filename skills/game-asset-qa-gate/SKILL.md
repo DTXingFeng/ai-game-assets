@@ -46,10 +46,11 @@ When running in an automated agent workflow:
 | Pixel art mixels / low FFT grid SNR | `ai-pixel-art-fixer` |
 | Tiling wrap seam discontinuity | `seamless-terrain-tileset` |
 | 2D sprite tangent-space normal map errors | `sprite-normal-map-gen` |
-| Sprite sheet alpha fringe / NPOT | `ai-spritesheet-stabilizer` |
+| Transparent alpha fringe (any 2D asset) | `game-asset-qa-gate repair-alpha` |
+| Sprite sheet NPOT / alignment | `ai-spritesheet-stabilizer` |
 | PBR texture / 3D material normal or POT issues | `pbr-material-extractor` |
 | 3D mesh topology, islands, pivot, scale, LOD budget | `ai-3d-mesh-pipeline` |
-| UI panel / icon alpha fringe or normalization | `game-ui-icon-pipeline` |
+| UI panel / icon normalization | `game-ui-icon-pipeline` |
 | VFX flipbook alpha / premultiply issues | `game-vfx-flipbook-pipeline` |
 | WAV silence lag, clipping, RMS, mono/stereo, loop click | `game-audio-sfx-pipeline` |
 
@@ -104,3 +105,11 @@ python3 scripts/asset_qa_gate.py self-test
 ## Exit Codes
 - `0`: Asset(s) `PASS` (or `WARN` only), or `self-test` passed.
 - `1`: One or more `FAIL` violations detected (CI/CD gate failure).
+
+### Repair transparent fringe without re-slicing
+
+```bash
+python3 scripts/asset_qa_gate.py repair-alpha sprite.png --output sprite_fixed.png
+```
+
+Copies nearest edge RGB into the two-pixel transparent ring, preserving all nonzero-alpha pixels, alpha values, and dimensions. Re-check the repaired PNG with the original QA flags; unrelated warnings (e.g. NPOT) remain.

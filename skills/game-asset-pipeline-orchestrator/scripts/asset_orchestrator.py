@@ -27,6 +27,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 from PIL import Image
+from scipy import ndimage
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tga"}
 MESH_EXTS = {".glb", ".gltf", ".obj", ".stl", ".ply"}
@@ -177,56 +178,20 @@ def _analyze_image(path: Path) -> Dict[str, Any]:
     }
 
 
-def alpha_bleed_png(path: Path, iterations: int = 4) -> None:
-    """Bleed nearest opaque RGB colors into transparent alpha==0 border pixels.
-
-    Eliminates dark bilinear/mipmap halo fringes without changing the alpha channel.
+def alpha_bleed_png(path: Path) -> None:
+    """Repair transparent border RGB using the same two-pixel ring and
+    alpha > 12 reference as the QA gate. Never alter visible pixels or alpha.
     """
     with Image.open(path) as img:
         if img.mode != "RGBA":
             return
-        arr = np.asarray(img, dtype=np.uint8).copy()
-
-    rgb = arr[:, :, :3].astype(np.float32)
-    alpha = arr[:, :, 3]
-    valid = alpha > 0
-    if not np.any(valid) or np.all(valid):
-        return
-
-    h, w = alpha.shape
-    for _ in range(iterations):
-        need = ~valid
-        if not np.any(need):
-            break
-        sum_rgb = np.zeros_like(rgb)
-        cnt = np.zeros((h, w), dtype=np.float32)
-        for dy in (-1, 0, 1):
-            for dx in (-1, 0, 1):
-                if dy == 0 and dx == 0:
-                    continue
-                y0_src = max(0, -dy)
-                y1_src = h - max(0, dy)
-                x0_src = max(0, -dx)
-                x1_src = w - max(0, dx)
-                y0_dst = max(0, dy)
-                y1_dst = h - max(0, -dy)
-                x0_dst = max(0, dx)
-                x1_dst = w - max(0, -dx)
-
-                v_slice = valid[y0_src:y1_src, x0_src:x1_src]
-                sum_rgb[y0_dst:y1_dst, x0_dst:x1_dst] += (
-                    rgb[y0_src:y1_src, x0_src:x1_src] * v_slice[:, :, None]
-                )
-                cnt[y0_dst:y1_dst, x0_dst:x1_dst] += v_slice.astype(np.float32)
-
-        fillable = need & (cnt > 0)
-        if not np.any(fillable):
-            break
-        rgb[fillable] = sum_rgb[fillable] / cnt[fillable, None]
-        valid[fillable] = True
-
-    arr[:, :, :3] = np.clip(np.round(rgb), 0, 255).astype(np.uint8)
-    Image.fromarray(arr, mode="RGBA").save(path)
+        arr = np.array(img, dtype=np.uint8)
+    opaque = arr[..., 3] > 12
+    ring = ndimage.binary_dilation(opaque, iterations=2) & (arr[..., 3] == 0)
+    if np.any(ring):
+        nearest = ndimage.distance_transform_edt(~opaque, return_distances=False, return_indices=True)
+        arr[ring, :3] = arr[nearest[0][ring], nearest[1][ring], :3]
+        Image.fromarray(arr).save(path)
 
 
 def classify_asset(path: Path, profile_override: str = "auto") -> Dict[str, Any]:
@@ -514,13 +479,15 @@ def build_asset_plan(
                 expected_output=sheet_png,
                 post_alpha_bleed=True,
             )
-            add_stage(
+            normal_stage = add_stage(
                 "sprite_normals",
                 "sprite-normal-map-gen",
                 ["generate", "--input", str(sheet_png), "--output", str(normal_png)],
                 expected_output=normal_png,
                 optional=True,
             )
+            if normal_stage:
+                normal_stage["frame_metadata"] = str(json_out)
             primary_output = str(sheet_png)
             if not skip_qa:
                 qa_stage = add_stage(
@@ -862,6 +829,24 @@ def execute_asset_plan(plan: Dict[str, Any], dry_run: bool = False) -> Dict[str,
 
     for st in plan["stages"]:
         cmd = list(st["command"])
+
+        if st.get("frame_metadata"):
+            try:
+                meta = json.loads(Path(st["frame_metadata"]).read_text(encoding="utf-8"))
+                fw, fh = meta["cell_size"]
+                if not all(isinstance(n, int) and n > 0 for n in (fw, fh)):
+                    raise ValueError("Invalid cell dimensions")
+                cmd.extend(["--frame-size", f"{fw}x{fh}"])
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                stage_results.append({
+                    "stage_id": st["stage_id"], "skill": st["skill"], "command": cmd,
+                    "exit_code": 1, "elapsed_sec": 0.0,
+                    "expected_output": st["expected_output"], "output_exists": False,
+                    "is_qa": False, "stdout_tail": "", "stderr_tail": str(exc),
+                    "status": "FAIL",
+                })
+                pipeline_warned = True
+                continue
 
         # Dynamic PBR normal map path resolution before QA stage
         if st["is_qa"] and asset_info["profile"] == "pbr":
@@ -1282,6 +1267,29 @@ def cmd_self_test(args: argparse.Namespace) -> int:
                 assertions.append(f"{fname}: missing QA gate report")
             elif item["qa_report"].get("status") == "FAIL":
                 assertions.append(f"{fname}: QA gate returned FAIL")
+
+        # Exercise the actual spritesheet route separately, with differently
+        # coloured edges and three cells. Verify metadata-driven normal generation
+        # and QA rather than only checking that files exist.
+        sheet_path = tmp_root / "hero_idle_sheet.png"
+        sheet = np.zeros((96, 3 * 64, 4), dtype=np.uint8)
+        for i in range(3):
+            x = i * 64 + 12
+            sheet[12:78, x:x + 20] = [250, 30, 20, 255]
+            sheet[12:78, x + 20:x + 40] = [20, 30, 250, 255]
+        Image.fromarray(sheet).save(sheet_path)
+        sprite_report = run_pipeline(
+            input_path=sheet_path, output_dir=tmp_root / "sprite_output",
+            profile="sprite", dry_run=False, skip_qa=False, skills_root=skills_root,
+        )["assets"][0]
+        norm_stage = next(st for st in sprite_report["stages"] if st["stage_id"] == "sprite_normals")
+        norm_meta = _parse_json_from_stdout(norm_stage["stdout_tail"])
+        if norm_stage["status"] != "PASS" or not norm_meta or norm_meta.get("frames_processed") != 3:
+            assertions.append(f"Sprite normals did not process exactly three cells: {norm_stage}")
+        if sprite_report["status"] == "FAIL" or not sprite_report["qa_report"]:
+            assertions.append(f"Sprite QA did not complete: {sprite_report}")
+        elif sprite_report["qa_report"]["metrics"].get("alpha_fringe_ring_pct") != 0.0:
+            assertions.append(f"Sprite alpha fringe was not repaired: {sprite_report['qa_report']}")
 
         report_json = out_dir / "pipeline_report.json"
         summary_md = out_dir / "pipeline_summary.md"
