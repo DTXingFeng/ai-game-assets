@@ -1,9 +1,14 @@
 ---
 name: game-adaptive-music-stems
-description: Slice AI-generated BGM tracks into phase-aligned, click-free, BPM-locked horizontal loop sections, zero-phase vertical intensity stems (low/mid/high), and bar-aligned transition stingers with ready-to-use Godot 4 AudioStreamInteractive & AudioStreamSynchronized (.tres) resources plus FMOD/Unity transition cue manifests. Use when the user wants to build adaptive or interactive game music, slice AI music into bar-locked exploration/combat/boss loops, split BGM into phase-aligned vertical intensity layers, fix loop clicks on bar boundaries, or export Godot 4 AudioStreamInteractive / AudioStreamSynchronized .tres or FMOD/Unity bar transition cues (自适应游戏音乐切分, 交互式BGM分轨, 节拍网格无缝循环, 垂直强度分层, 水平段落切换, Godot AudioStreamInteractive导出, AudioStreamSynchronized同步音轨, FMOD/Unity小节过渡点, 音乐无缝接缝与响度归一化).
+description: Process authorized music with known beat grid into sample-aligned loops, transitions and Godot/FMOD/Unity cues. Prefer supplied or separated instrument stems; local frequency-band intensity layers are approximations, not source separation. (自适应BGM, 循环, 小节对齐, 分层)
 ---
 
 # Adaptive Interactive Game Music Stem Slicer & Beat-Grid Transition Pipeline
+
+## Selection policy
+
+Prefer authorized separately supplied/generated stems or a suitable source-separation tool for true musical stems. The included frequency bands are approximate intensity layers only. Preserve the useful sample/grid/loop and engine cue export functions; validate real beat alignment and playback, do not claim arbitrary mixed tracks become discrete instrument stems. See [skill lifecycle policy](../../docs/skill-management.md).
+
 
 Convert raw AI-generated BGM tracks (Suno, Udio, Stable Audio, Lyria, etc.) into phase-aligned, click-free, BPM-locked **horizontal re-sequencing** sections (`exploration`, `combat`, `boss`, `transition_stinger`) and **vertical intensity layers** (`stem_low_ambient`, `stem_mid_rhythm`, `stem_high_full`) that switch seamlessly on exact bar boundaries in **Godot 4.3+**, **FMOD**, and **Unity**.
 

@@ -1,9 +1,14 @@
 ---
 name: game-sdf-font-atlas
-description: Generate Signed Distance Field (SDF) bitmap font atlases from TTF/OTF fonts using oversampled dual Euclidean Distance Transforms (128 = exact edge), POT MaxRects BSSF packing, AngelCode BMFont (.fnt) and JSON metrics export, plus 3x analytic outline/drop-shadow previews for Godot 4 FontFile, Unity TextMeshPro, and Phaser/PixiJS. Use when the user wants to generate SDF or bitmap font atlases, export BMFont .fnt files, fix blurry scaled game UI text, or add crisp shader outlines and drop shadows to game fonts (SDF字体图集, 有向距离场字体, 位图字体打包, BMFont .fnt导出, 游戏UI字体防锯齿, Godot/Unity/Phaser字体图集).
+description: Optional offline SDF font atlas export (TTF/OTF/TTC, fixed UTF-8 charset, BMFont/JSON, Godot/Unity/Phaser). Prefer native font/MSDF import when suitable. Use for portable bitmap atlases or fixed glyph sets, not general text layout. (SDF字体图集, BMFont, CJK字库)
 ---
 
 # Game SDF Font Atlas Generator
+
+## Selection policy
+
+For Godot projects with normal TTF/OTF and dynamic text, use the engine’s native MSDF import first. This offline SDF atlas is useful for fixed glyph sets, external atlas consumers or portable assets; it is not a replacement for text shaping, fallback or native font handling. See [skill lifecycle policy](../../docs/skill-management.md).
+
 
 Generate compact, GPU-ready Signed Distance Field (SDF) font atlases from `.ttf`/`.otf` fonts with exact dual Euclidean Distance Transforms, Power-of-Two (POT) MaxRects BSSF packing, AngelCode BMFont (`.fnt`) export, engine JSON metrics, and 3x magnified shader previews.
 

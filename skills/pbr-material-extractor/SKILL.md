@@ -1,15 +1,20 @@
 ---
 name: pbr-material-extractor
-description: Extract complete, tileable 3D PBR material texture sets (de-lit Albedo, OpenGL/DirectX Normal, Height/Displacement, Roughness, Metallic, Cavity AO) and engine-packed channel maps (glTF 2.0 / Unreal / Godot ORM and Unity HDRP/URP MaskMap + Godot 4 .tres stub) from a single AI-generated diffuse or surface image. Use when the user wants to convert a single image into PBR textures, de-light baked shadows from an albedo map, generate tangent-space normal/height/roughness/AO maps, pack ORM or Unity MaskMap channels, or batch-process 3D game materials for Godot, Unity, Unreal Engine, or glTF (单图生成PBR材质, AI贴图转PBR, 去光照反照率, 烘焙阴影消除, 法线高度粗糙度AO贴图, ORM通道打包, Unity MaskMap, Godot 3D材质, Unreal材质贴图).
+description: CPU-only single-image PBR material estimation fallback and engine channel packing (albedo, normal, height, roughness, metallic, AO, ORM, MaskMap). Prefer existing or specialist-generated maps; inferred material properties are not measured. Validate under relighting. (PBR材质估计, 贴图通道打包)
 ---
 
 # Single-Image 3D PBR Material Extractor & Channel Packer
 
-Turn any single AI-generated surface texture or photograph into a production-ready, seamlessly tileable 3D PBR material set and engine-packed channel maps using local `numpy`, `scipy`, and `PIL` signal processing — no GPU or cloud API required.
+## Selection policy
+
+Prefer existing PBR maps or a suitable specialized material model with known provenance. Single-image luminance cannot uniquely recover physical albedo, depth, roughness or metallicity: these are estimated maps, not measured material properties. Keep the CPU extractor as an explicitly selected fallback and verify relighting and channel conventions; do not overwrite good source maps. See [skill lifecycle policy](../../docs/skill-management.md).
+
+
+Turn any single AI-generated surface texture or photograph into a candidate 3D PBR material set and engine-packed channel maps using local `numpy`, `scipy`, and `PIL` signal processing — no GPU or cloud API required.
 
 ## Core Engineering Workflow
 
-1. **Frequency-Separation De-Lighting (True Albedo)**
+1. **Frequency-Separation De-Lighting (Estimated Albedo)**
    - Converts sRGB input to linear RGB (IEC 61966-2-1) and separates multiplicative illumination in the log-luminance domain using a wrap-aware wide Gaussian field.
    - Neutralizes baked directional lighting gradients and vignetting while applying a uniform linear gain ratio across RGB channels to preserve surface hue/chromaticity.
 2. **Multi-Scale Height / Displacement Estimation**

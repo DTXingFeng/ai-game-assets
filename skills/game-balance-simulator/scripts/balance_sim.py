@@ -5,8 +5,8 @@ Game Balance Simulator & Numerical Auditor (`game-balance-simulator`)
 Deterministic pure-Python numerical balance auditing and N-run Monte Carlo build
 simulation grounded in:
   1. Queueing Theory Steady-State (rho = lambda / mu < 1.0) & TTK anchoring
-  2. Weber-Fechner Law Just-Noticeable Difference (JND >= +12% effective power)
-  3. Valve Flow Sawtooth Curve (alternating pressure peaks & power-spike valleys)
+  2. Upgrade marginal gain (optional 12% illustrative JND heuristic)
+  3. Pressure-curve reversals (optional pacing heuristic)
   4. Same-Source N-Run Monte Carlo Simulation (e.g., 600 runs) measuring:
      - Composite Balance Score (0-100)
      - Luck Variance Ratio (P90 / P10)
@@ -435,9 +435,27 @@ def _percentile(vals: List[float], p: float) -> float:
 def audit_balance(
     cfg: Dict[str, Any],
     runs: int = 600,
-    jnd_threshold: float = 0.12,
+    jnd_threshold: Optional[float] = None,
     seed: int = 42,
+    audit_mode: Optional[str] = None,
 ) -> Dict[str, Any]:
+    # Existing configurations retain the historical verdict; new agents should
+    # request metrics, which does not mistake game-design hypotheses for QA.
+    mode = audit_mode if audit_mode is not None else cfg.get("audit_mode", "legacy")
+    if mode not in ("metrics", "legacy"):
+        raise ValueError("audit_mode must be metrics or legacy")
+    policy = cfg.get("audit_policy", {})
+    if not isinstance(policy, dict):
+        raise ValueError("audit_policy must be an object")
+    jnd_threshold = float(policy.get("jnd_threshold", 0.12) if jnd_threshold is None else jnd_threshold)
+    empty_rho = float(policy.get("empty_rho", 0.25))
+    reversal_delta = float(policy.get("reversal_delta", 0.03))
+    min_reversals = policy.get("min_reversals", 1)
+    if (not math.isfinite(jnd_threshold) or jnd_threshold < 0 or
+        not math.isfinite(empty_rho) or not 0 <= empty_rho < 1 or
+        not math.isfinite(reversal_delta) or reversal_delta < 0 or
+        type(min_reversals) is not int or min_reversals < 0):
+        raise ValueError("Invalid audit_policy thresholds")
     rng = random.Random(seed)
     jnd = audit_weber_jnd(cfg, jnd_threshold=jnd_threshold)
 
@@ -483,13 +501,13 @@ def audit_balance(
         rmin = float(ph.get("target_rho_min", 0.35))
         rmax = float(ph.get("target_rho_max", 0.95))
         status = "OK"
-        if mean_rho < 0.25:
+        if mean_rho < empty_rho:
             status = "EMPTY_SCREEN"
             issues.append(
                 {
                     "code": "EMPTY_SCREEN",
                     "phase": pid,
-                    "detail": f"{pid} mean rho={mean_rho:.2f} (<0.25): enemies die too fast, screen feels empty.",
+                    "detail": f"{pid} mean rho={mean_rho:.2f} (below configured {empty_rho:.2f}): review if low pressure is intentional.",
                 }
             )
         elif mean_rho >= 1.0:
@@ -528,15 +546,15 @@ def audit_balance(
     for i in range(1, len(phase_rhos) - 1):
         d1 = phase_rhos[i] - phase_rhos[i - 1]
         d2 = phase_rhos[i + 1] - phase_rhos[i]
-        if (d1 > 0.03 and d2 < -0.03) or (d1 < -0.03 and d2 > 0.03):
+        if (d1 > reversal_delta and d2 < -reversal_delta) or (d1 < -reversal_delta and d2 > reversal_delta):
             reversals += 1
-    sawtooth_ok = reversals >= 1 if len(phase_rhos) >= 3 else True
+    sawtooth_ok = reversals >= min_reversals if len(phase_rhos) >= 3 else True
     if not sawtooth_ok:
         issues.append(
             {
                 "code": "FLAT_OR_MONOTONIC_PACING",
                 "phase": "ALL",
-                "detail": "Pressure curve lacks alternating tension peaks and power-spike relief valleys (Valve Flow Sawtooth).",
+                "detail": "Pressure curve did not meet the configured reversal target; review the intended pacing.",
             }
         )
 
@@ -545,7 +563,7 @@ def audit_balance(
             {
                 "code": "BELOW_JND",
                 "phase": "UPGRADES",
-                "detail": f"Upgrade '{cid}' delivers < {jnd['jnd_threshold_pct']}% effective combat power (imperceptible under Weber-Fechner law).",
+                "detail": f"Upgrade '{cid}' delivers < {jnd['jnd_threshold_pct']}% effective combat power under the configured heuristic; perceptibility requires playtesting.",
             }
         )
 
@@ -584,18 +602,37 @@ def audit_balance(
         "sawtooth_ok": sawtooth_ok,
         "issues": issues,
     }
+    report["audit_mode"] = mode
+    report["audit_policy"] = {
+        "jnd_threshold": jnd_threshold, "empty_rho": empty_rho,
+        "reversal_delta": reversal_delta, "min_reversals": min_reversals,
+        "note": "Illustrative survivor-game thresholds, not validated player perception or universal QA.",
+    }
+    if mode == "metrics":
+        report["composite_score"] = None
+        report["verdict"] = "NOT_EVALUATED"
+        report["issues"] = []
+        report["sawtooth_ok"] = None
+        jnd["below_jnd_ids"] = []
+        jnd["overpowered_ids"] = []
+        jnd["pass_rate"] = None
+        for row in jnd["cards"] + phase_audit:
+            row["status"] = "NOT_EVALUATED"
     return report
 
 
 def _render_markdown_summary(report: Dict[str, Any]) -> str:
     mc = report["monte_carlo_summary"]
+    metrics_only = report.get("audit_mode") == "metrics"
+    score_text = "not evaluated" if metrics_only else str(report["composite_score"]) + " / 100 (legacy heuristic)"
+    pacing_text = "not evaluated" if metrics_only else ("OK" if report["sawtooth_ok"] else "WARN")
     lines = [
         f"# Balance Audit Report: {report['game_name']}",
         "",
-        f"- **Verdict**: `{report['verdict']}` (Composite Score: **{report['composite_score']} / 100**)",
+        f"- **Verdict**: `{report['verdict']}` (Composite Score: **{score_text}**)",
         f"- **Simulated Runs**: {report['total_simulated_runs']} (Random Survival: `{mc['random_survival_rate']*100:.1f}%`, Greedy Survival: `{mc['greedy_survival_rate']*100:.1f}%`)",
         f"- **Luck Variance (P90/P10)**: `{mc['luck_variance_p90_p10']}x` | **Strategy Differentiation**: `{mc['strategy_differentiation']}x`",
-        f"- **Valve Flow Sawtooth**: `{'OK' if report['sawtooth_ok'] else 'WARN'}` ({report['sawtooth_reversals']} peak/valley reversals)",
+        f"- **Pressure reversals**: `{pacing_text}` ({report['sawtooth_reversals']} reversals)",
         "",
         "## Phase Queueing Steady-State (rho = lambda / mu)",
         "",
@@ -609,7 +646,7 @@ def _render_markdown_summary(report: Dict[str, Any]) -> str:
     lines.extend(
         [
             "",
-            f"## Weber-Fechner Upgrade Audit (JND >= +{report['weber_jnd_audit']['jnd_threshold_pct']}%)",
+            ("## Upgrade marginal gains (no judgment)" if metrics_only else f"## Upgrade audit (illustrative threshold +{report['weber_jnd_audit']['jnd_threshold_pct']}%)"),
             "",
             "| Upgrade | Early % | Mid % | Late % | Status |",
             "| :--- | :---: | :---: | :---: | :---: |",
@@ -638,8 +675,10 @@ def _try_save_dashboard_png(report: Dict[str, Any], out_png: pathlib.Path) -> bo
     bins = report["monte_carlo_summary"]["pressure_timeline_16bin"]
     ax1.plot(range(1, len(bins) + 1), bins, marker="o", linewidth=2, color="#f97316", label="Mean rho (lambda/mu)")
     ax1.axhline(1.0, color="#ef4444", linestyle="--", linewidth=1.2, label="Overflow (rho=1.0)")
-    ax1.axhline(0.25, color="#3b82f6", linestyle=":", linewidth=1.2, label="Empty Screen (rho=0.25)")
-    ax1.set_title(f"16-Bin Pressure Curve (Score: {report['composite_score']}/100)")
+    if report.get("audit_mode") != "metrics":
+        empty_rho = report["audit_policy"]["empty_rho"]
+        ax1.axhline(empty_rho, color="#3b82f6", linestyle=":", linewidth=1.2, label=f"Low pressure threshold ({empty_rho:g})")
+    ax1.set_title("16-Bin Pressure Curve")
     ax1.set_xlabel("Time Bin (1..16)")
     ax1.set_ylabel("Queue Load rho")
     ax1.set_ylim(0, max(1.25, max(bins) * 1.15))
@@ -652,8 +691,9 @@ def _try_save_dashboard_png(report: Dict[str, Any], out_png: pathlib.Path) -> bo
     jnd_pct = report["weber_jnd_audit"]["jnd_threshold_pct"]
     colors = ["#ef4444" if c["status"] == "BELOW_JND" else "#10b981" for c in cards]
     ax2.barh(names, gains, color=colors)
-    ax2.axvline(jnd_pct, color="#f59e0b", linestyle="--", linewidth=1.4, label=f"JND +{jnd_pct}%")
-    ax2.set_title("Weber-Fechner Upgrade Power Gain (%)")
+    if report.get("audit_mode") != "metrics":
+        ax2.axvline(jnd_pct, color="#f59e0b", linestyle="--", linewidth=1.4, label=f"Configured gain +{jnd_pct}%")
+    ax2.set_title("Upgrade Power Gain (%)")
     ax2.set_xlabel("Mean Effective Power Gain (%)")
     ax2.grid(axis="x", alpha=0.25)
     ax2.legend(fontsize=8)
@@ -684,6 +724,17 @@ def cmd_self_test() -> None:
     codes = {i["code"] for i in bad_report["issues"]}
     assert "BELOW_JND" in codes, f"Failed to flag +3% dead upgrade! codes={codes}"
     assert "SWARM_OVERFLOW" in codes, f"Failed to flag P1 overflow! codes={codes}"
+
+    metrics = audit_balance(bad_cfg, runs=120, seed=7, audit_mode="metrics")
+    assert metrics["verdict"] == "NOT_EVALUATED" and metrics["composite_score"] is None
+    assert metrics["issues"] == [] and metrics["sawtooth_ok"] is None
+    assert metrics["monte_carlo_summary"] == bad_report["monte_carlo_summary"]
+    assert all(x["status"] == "NOT_EVALUATED" for x in metrics["weber_jnd_audit"]["cards"])
+    bad_cfg["audit_policy"] = {"jnd_threshold": 0.0, "empty_rho": 0.0, "min_reversals": 0}
+    custom = audit_balance(bad_cfg, runs=120, seed=7)
+    assert "BELOW_JND" not in {i["code"] for i in custom["issues"]}
+    assert custom["sawtooth_ok"] is True
+    assert custom["monte_carlo_summary"] == bad_report["monte_carlo_summary"]
 
     with tempfile.TemporaryDirectory() as tmp:
         out_dir = pathlib.Path(tmp)
@@ -717,7 +768,8 @@ def main() -> int:
     p_aud.add_argument("--config", required=True)
     p_aud.add_argument("--output-dir", required=True)
     p_aud.add_argument("--runs", type=int, default=600)
-    p_aud.add_argument("--jnd-threshold", type=float, default=0.12)
+    p_aud.add_argument("--jnd-threshold", type=float, default=None, help="Override configured illustrative gain threshold")
+    p_aud.add_argument("--audit-mode", choices=("metrics", "legacy"), default=None, help="Metrics without judgment or legacy survivor-game heuristic verdict")
     p_aud.add_argument("--seed", type=int, default=42)
 
     sub.add_parser("self-test", help="Verify tuned vs. broken balance detection")
@@ -726,11 +778,13 @@ def main() -> int:
     if args.cmd == "init-template":
         out_path = pathlib.Path(args.output)
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(json.dumps(default_balance_template(), indent=2, ensure_ascii=False), encoding="utf-8")
+        template = default_balance_template()
+        template["audit_mode"] = "metrics"
+        out_path.write_text(json.dumps(template, indent=2, ensure_ascii=False), encoding="utf-8")
         print(json.dumps({"status": "created", "path": str(out_path)}))
     elif args.cmd == "audit":
         cfg = json.loads(pathlib.Path(args.config).read_text(encoding="utf-8"))
-        report = audit_balance(cfg, runs=args.runs, jnd_threshold=args.jnd_threshold, seed=args.seed)
+        report = audit_balance(cfg, runs=args.runs, jnd_threshold=args.jnd_threshold, seed=args.seed, audit_mode=args.audit_mode)
         out_dir = pathlib.Path(args.output_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "balance_report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")

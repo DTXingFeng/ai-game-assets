@@ -12,6 +12,10 @@ Local ComfyUI / Cloud API (comfyui-cloud-bridge)  ──▶  Master Orchestrator
                                                                          └──── auto-route & repair ────┘
 ```
 
+## Skill Selection & Lifecycle
+
+Start with the [skill management policy](docs/skill-management.md). Prefer native engine and validated specialist capabilities for semantic inference; use this suite for repeatable transforms, exports, and objective QA. Approximate CPU fallbacks remain available but should not overwrite valid source assets. Use the orchestrator’s optional `--native-first` mode to defer single-image PBR estimates and skip approximate voice mouth cues, while keeping dialogue mastering. The balance simulator supports a metrics-only mode, recommended for new projects; legacy design heuristics are optional.
+
 ## Evidence & Real-Asset Validation
 
 The 28 built-in self-tests verify implementation contracts, not production quality on unseen inputs. See the [skill evidence register](docs/validation/skill-evidence.md) for source gaps, applicability and acceptance coverage, and [reproducible real-asset cases](docs/validation/real-asset-cases.md) for measured results, licensed fixture hashes, engine checks and unresolved defects.
@@ -45,7 +49,7 @@ Border-BFS green-screen chroma key (preserving interior green armor/cloaks) + in
 | :--- | :--- | :--- |
 | [`comfyui-cloud-bridge`](skills/comfyui-cloud-bridge/SKILL.md) | Agent-native upstream image/animation bridge replacing built-in cloud image gen with local ComfyUI or optional cloud REST APIs (runtime discovery, workflow inspection, dynamic node patching, optional `catalog.json`) | Raw images/masks/frames + `gen_manifest.json` feeding downstream skills |
 | [`game-asset-pipeline-orchestrator`](skills/game-asset-pipeline-orchestrator/SKILL.md) | Auto-classifies single files or mixed directories across 11 asset profiles, chains sibling skill pipelines, and runs automated QA gating | Unified `pipeline_report.json` + `pipeline_summary.md` + all engine artifacts |
-| [`game-balance-simulator`](skills/game-balance-simulator/SKILL.md) | Queueing Theory steady-state (`rho = lambda / mu`), Weber-Fechner upgrade JND (`>= +12%`), Valve Flow Sawtooth pacing check & 600-run Monte Carlo build simulator (`P90/P10`, strategy differentiation) | `balance_report.json`, `balance_summary.md`, optional `balance_dashboard.png` |
+| [`game-balance-simulator`](skills/game-balance-simulator/SKILL.md) | Queueing Theory steady-state (`rho = lambda / mu`), optional configurable upgrade/pacing heuristics & 600-run Monte Carlo build simulator; metrics-only mode (`P90/P10`, strategy differentiation) | `balance_report.json`, `balance_summary.md`, optional `balance_dashboard.png` |
 | [`game-asset-qa-gate`](skills/game-asset-qa-gate/SKILL.md) | Cross-domain quantitative validation across 2D, pixel art, seamless tiles, normals, 3D GLB/OBJ meshes & WAV audio against Godot/Unity/Unreal/glTF specs | Structured `PASS/WARN/FAIL` JSON with exact `recommended_skill` & `repair_command` |
 
 ### 2D Sprites, Rigging, Scenes & Atlases
@@ -70,7 +74,7 @@ Border-BFS green-screen chroma key (preserving interior green armor/cloaks) + in
 | Skill | What It Solves | Engine Outputs |
 | :--- | :--- | :--- |
 | [`ai-3d-mesh-pipeline`](skills/ai-3d-mesh-pipeline/SKILL.md) | UV-seam-safe spatial debris pruning, non-manifold/normal repair, `+Y` up / `-Z` forward, metric scaling, bottom-center pivot grounding, QEM LOD0–LOD2 | Cleaned `.glb`/`.obj`, LOD0/LOD1/LOD2 chains, Unity `LODGroup` bundle |
-| [`game-3d-humanoid-autorig`](skills/game-3d-humanoid-autorig/SKILL.md) | Pure-Python 19-bone Mixamo/Godot/Unity humanoid auto-rigging, Laplacian-diffused skinning weights (`sum==1.0`), exact `inverseBindMatrices`, procedural `Idle`/`Walk` clips | Spec-compliant skinned binary glTF 2.0 `.glb` + `rig_manifest.json` |
+| [`game-3d-humanoid-autorig`](skills/game-3d-humanoid-autorig/SKILL.md) | Pure-Python 19-bone Mixamo/Godot/Unity humanoid auto-rigging, CPU fallback: Laplacian-diffused skinning weights (`sum==1.0`), exact `inverseBindMatrices`, procedural `Idle`/`Walk` clips | Spec-compliant skinned binary glTF 2.0 `.glb` + `rig_manifest.json` |
 | [`game-3d-gltf-optimizer`](skills/game-3d-gltf-optimizer/SKILL.md) | Attribute-preserving vertex deduplication, Tom Forsyth post-transform vertex cache optimization (ACMR `-48%` to `-76%`), monotonic vertex fetch, 4×4 POT multi-material atlas merging | Single-draw-call `optimized.glb`, KTX2-ready POT `atlas_albedo.png`, `opt_manifest.json` |
 | [`game-3d-collider-pipeline`](skills/game-3d-collider-pipeline/SKILL.md) | Cheapest-primitive fitting (OBB/AABB/Sphere/Capsule) + CoACD-inspired concavity-driven convex decomposition (`≤255` tris PhysX compliant) | Godot `-convcolonly` GLB, Unreal `UCX_` GLB, Unity compound `colliders.json` |
 | [`game-3d-terrain-heightmap-splat`](skills/game-3d-terrain-heightmap-splat/SKILL.md) | Vectorized particle hydraulic & thermal erosion, 16-bit de-terracing, tangent Normal/AO baking, strictly normalized RGBA biome splatmaps (`R+G+B+A == 255`) | 16-bit PNG & `.r16` heightmaps, Normal/AO/Splatmap for Unity/Unreal/Godot Terrain3D |
@@ -89,7 +93,7 @@ Border-BFS green-screen chroma key (preserving interior green armor/cloaks) + in
 | Skill | What It Solves | Engine Outputs |
 | :--- | :--- | :--- |
 | [`game-audio-sfx-pipeline`](skills/game-audio-sfx-pipeline/SKILL.md) | Leading/trailing silence trim, short-SFX RMS/peak matching, 3D mono downmix, equal-power crossfade ambient loops, BPM bar-grid cuts, micro-pitch SFX variations | Clean mono/stereo WAVs, seamless loops, randomized SFX variation sets |
-| [`game-voice-dialogue-pipeline`](skills/game-voice-dialogue-pipeline/SKILL.md) | 80Hz rumble removal, adaptive soft noise gate, breath-padded trim, ITU-R BS.1770 `-16 LUFS` normalization, `-1.0 dBTP` limiting, 30fps Preston Blair viseme estimation | Broadcast-consistent mono dialogue WAVs + Rhubarb-compatible lip-sync JSON |
+| [`game-voice-dialogue-pipeline`](skills/game-voice-dialogue-pipeline/SKILL.md) | 80Hz rumble removal, adaptive soft noise gate, breath-padded trim, ITU-R BS.1770 loudness normalization, true-peak limiting, optional approximate 30fps Preston Blair viseme estimation | Broadcast-consistent mono dialogue WAVs + Rhubarb-compatible lip-sync JSON |
 | [`game-adaptive-music-stems`](skills/game-adaptive-music-stems/SKILL.md) | Exact sample-accurate bar-grid loop slicing with equal-power wrap crossfade (`0` click), zero-phase LR4 vertical intensity stems, `-14 LUFS` / `-1.0 dBTP` mastering | Godot 4.3+ `AudioStreamInteractive` & `AudioStreamSynchronized` `.tres`, FMOD/Unity cue manifest |
 
 ## Quick Start

@@ -1,11 +1,16 @@
 ---
 name: game-hdri-skybox-pipeline
-description: Convert raw AI-generated LDR 2:1 equirectangular panoramas or procedural sky domes into true Radiance .hdr (RGBE) HDRIs, seamless 6-face cubemaps (+X/-X/+Y/-Y/+Z/-Z + horizontal cross), cosine-convolved diffuse irradiance maps, and Godot 4 PanoramaSkyMaterial .tres environments for Godot 4, Unity Skybox, and Unreal Engine HDRI Backdrop. Handles ±180° wrap seam repair, zenith/nadir pole-pinching suppression, inverse sRGB + hotspot HDR dynamic range expansion, bilinear spherical cubemap projection, and Lambertian IBL convolution. Use when the user wants to convert AI panoramas to HDRI .hdr files, fix skybox seams or pole pinching, boost LDR skies into linear HDR lighting, slice equirectangular skies into 6-face cubemaps, compute diffuse irradiance IBL maps, or export Godot 4 PanoramaSkyMaterial / Unity Skybox / Unreal HDRI Backdrop environments (3D天空盒与HDRI环境光管线, AI全景图转Radiance HDR, RGBE编码, 全景接缝与极点修复, 6面立方体贴图切分, 漫反射辐照度IBL卷积, Godot 4全景天空材质, Unity天空盒, Unreal HDRI背景).
+description: Panorama seam/pole repair, Radiance HDR encoding, cubemap projection, diffuse irradiance and Godot export. LDR dynamic-range expansion is optional synthetic HDR estimation, not recovery of measured radiance. Prefer real HDR for lighting when available. (天空盒, HDRI, 立方体贴图)
 ---
 
 # 3D Skybox & HDRI Environment Lighting Pipeline
 
-Convert raw AI-generated 8-bit LDR 2:1 panoramas (or built-in procedural sky domes) into true **Radiance `.hdr` (RGBE)** linear HDRIs, seamless **6-face Cubemaps** (`+X/-X/+Y/-Y/+Z/-Z` + 4×3 horizontal cross), **cosine-convolved Diffuse Irradiance** panoramas, and ready-to-import **Godot 4 `PanoramaSkyMaterial` `.tres`** resources for **Godot 4**, **Unity**, and **Unreal Engine**.
+## Selection policy
+
+Prefer real calibrated HDR input for lighting. SDR hotspot expansion is a synthetic lighting approximation, not recovery of clipped scene radiance. Keep seam conditioning, projection and irradiance output as deterministic operations. Validate relighting and avoid replacing a known-good HDR panorama with an LDR estimate. See [skill lifecycle policy](../../docs/skill-management.md).
+
+
+Convert raw AI-generated 8-bit LDR 2:1 panoramas (or built-in procedural sky domes) into estimated **Radiance `.hdr` (RGBE)** linear HDRIs, seamless **6-face Cubemaps** (`+X/-X/+Y/-Y/+Z/-Z` + 4×3 horizontal cross), **cosine-convolved Diffuse Irradiance** panoramas, and ready-to-import **Godot 4 `PanoramaSkyMaterial` `.tres`** resources for **Godot 4**, **Unity**, and **Unreal Engine**.
 
 ## Core Technical Principles
 

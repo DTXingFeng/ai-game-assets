@@ -1,9 +1,14 @@
 ---
 name: sprite-normal-map-gen
-description: Generate 2D tangent-space normal maps, height maps, and specular masks from single AI-generated sprites, pixel art, or sprite sheets for dynamic 2D lighting in Godot and Unity. Uses alpha-padded Euclidean distance-transform quarter-circle beveling combined with luminance micro-detail and per-frame sheet isolation. Use when the user wants to add 2D dynamic lighting, generate normal maps from sprites or tiles, create bump/height/specular maps for pixel art, light 2.5D/HD-2D sprites, or configure Godot CanvasTexture / Unity URP 2D normal maps (法线贴图生成, 2D动态光照, 精灵法线图, 像素画法线, 高度图, 凹凸贴图, Godot法线, Unity 2D光照).
+description: Deterministic stylized normal/height/specular map estimation from sprite silhouette and luminance, with alpha padding, per-frame isolation and engine conventions. Prefer valid supplied normal maps; single-image estimates are not true surface geometry. (2D法线, 精灵法线, SpriteFrames)
 ---
 
 # 2D Sprite Normal Map Generator
+
+## Selection policy
+
+Use supplied normal maps when valid. A single sprite does not determine the actual surface geometry. This pipeline is useful for consistent stylized bevel/height normals or fallback when authored maps are unavailable. Verify under directional lighting. See [skill lifecycle policy](../../docs/skill-management.md).
+
 
 Generate crisp tangent-space normal maps (plus optional height and specular masks) from any 2D sprite, tile, or sprite sheet so flat AI-generated 2D assets react realistically to dynamic point/directional lights in Godot (`CanvasTexture` + `PointLight2D`) and Unity URP 2D (`_NormalMap`).
 

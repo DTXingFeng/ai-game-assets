@@ -1,9 +1,14 @@
 ---
 name: game-voice-dialogue-pipeline
-description: Batch-master AI-generated NPC voice lines and game dialogue (ElevenLabs, Fish Audio, Kokoro, CosyVoice, OpenAI TTS) into broadcast-consistent mono WAVs and Rhubarb-compatible Preston Blair lip-sync JSON timelines for Godot and Unity. Applies 80Hz high-pass rumble removal, adaptive noise-floor soft gating, breath-padded dead-silence trimming, ITU-R BS.1770 K-weighted LUFS loudness normalization (-16 LUFS default), soft-knee true-peak limiting (-1.0 dBTP), and 30fps formant/RMS viseme estimation (X/A/B/C/D/E/F). Use when the user wants to master game dialogue, normalize NPC voice loudness in LUFS, remove voice rumble or hiss, trim TTS dead air, batch-process AI voice acting, or generate Rhubarb lip-sync JSON / mouth shape timelines for Godot or Unity (游戏配音母带处理, AI配音响度归一化, NPC语音批处理, LUFS人声标准化, 去除低频轰鸣与底噪, 语音静音裁剪, 口型同步JSON, Rhubarb口型, Preston Blair嘴型, Godot口型动画, Unity口型同步).
+description: Deterministic TTS/NPC dialogue mastering (trim, filtering, LUFS, true peak, mono WAV). Prefer speech-aware alignment or supplied phonemes for lipsync; local formant/energy mouth cues are approximate drafts only. Exports Rhubarb-compatible JSON for engines. (配音母带, LUFS, 口型)
 ---
 
 # Game Voice & NPC Dialogue Pipeline
+
+## Selection policy
+
+Mastering (trim, filter, loudness, peak) is independent of mouth animation. Prefer supplied phoneme timing, a validated language-appropriate aligner, or Rhubarb when suitable. The included energy/formant mouth cues are approximate animation, not phoneme recognition. Keep them for lightweight offline drafts, and verify against real dialogue. See [skill lifecycle policy](../../docs/skill-management.md).
+
 
 Convert raw AI TTS voice lines (ElevenLabs, Fish Audio, Kokoro, CosyVoice, etc.) into broadcast-consistent, 3D-ready mono game dialogue WAVs and lightweight Rhubarb-compatible lip-sync JSON timelines for Godot 4 and Unity—using pure local DSP (`numpy`, `scipy`, `wave`) with zero ML runtime dependencies.
 

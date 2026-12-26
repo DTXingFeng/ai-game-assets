@@ -380,6 +380,7 @@ def build_asset_plan(
     asset_out_dir: Path,
     skills: Dict[str, str],
     skip_qa: bool = False,
+    native_first: bool = False,
 ) -> Dict[str, Any]:
     """Build deterministic multi-stage CLI execution plan for one classified asset."""
     py = sys.executable
@@ -392,6 +393,12 @@ def build_asset_plan(
     missing_skills: List[str] = []
     primary_output: Optional[str] = None
     qa_stage: Optional[Dict[str, Any]] = None
+    selection_notes: List[str] = []
+    deferred_reason = None
+    if profile == "pbr":
+        selection_notes.append("Single-image material extraction is an estimate, not measured PBR.")
+    if profile == "voice":
+        selection_notes.append("Voice mastering is independent of mouth cues; DSP mouth cues are approximate, not speech alignment.")
 
     def add_stage(
         stage_id: str,
@@ -542,6 +549,8 @@ def build_asset_plan(
                 is_qa=True,
             )
 
+    elif profile == "pbr" and native_first:
+        deferred_reason = "PBR estimation deferred: supply validated material maps or use a specialist tool. No output generated."
     elif profile == "pbr":
         pbr_dir = asset_out_dir / "pbr"
         normal_png = pbr_dir / "normal.png"
@@ -722,13 +731,16 @@ def build_asset_plan(
             ["master", "-i", str(src), "-o", str(master_wav)],
             expected_output=master_wav,
         )
-        add_stage(
-            "voice_lipsync",
-            "game-voice-dialogue-pipeline",
-            ["lipsync", "-i", str(master_wav), "-o", str(lipsync_json)],
-            expected_output=lipsync_json,
-            optional=True,
-        )
+        if native_first:
+            selection_notes.append("Approximate mouth cues skipped; supply validated speech timing if needed.")
+        else:
+            add_stage(
+                "voice_lipsync",
+                "game-voice-dialogue-pipeline",
+                ["lipsync", "-i", str(master_wav), "-o", str(lipsync_json)],
+                expected_output=lipsync_json,
+                optional=True,
+            )
         primary_output = str(master_wav)
         if not skip_qa:
             qa_stage = add_stage(
@@ -752,6 +764,8 @@ def build_asset_plan(
         "stages": stages,
         "has_qa_gate": qa_stage is not None,
         "missing_required_skills": missing_skills,
+        "selection_notes": selection_notes,
+        "deferred_reason": deferred_reason,
     }
 
 
@@ -785,9 +799,21 @@ def execute_asset_plan(plan: Dict[str, Any], dry_run: bool = False) -> Dict[str,
     out_dir = Path(plan["output_dir"])
     asset_info = plan["asset"]
 
+    if plan.get("deferred_reason") and not dry_run:
+        return {
+            "asset": asset_info, "output_dir": str(out_dir),
+            "primary_output": None, "status": "WARN",
+            "elapsed_sec": round(time.perf_counter() - t0, 3),
+            "deferred_reason": plan["deferred_reason"],
+            "selection_notes": plan.get("selection_notes", []),
+            "stages": [], "qa_report": None, "artifacts": [],
+        }
+
     if dry_run:
         return {
             "asset": asset_info,
+            "selection_notes": plan.get("selection_notes", []),
+            "deferred_reason": plan.get("deferred_reason"),
             "output_dir": str(out_dir),
             "primary_output": plan["primary_output"],
             "status": "DRY_RUN",
@@ -951,6 +977,7 @@ def execute_asset_plan(plan: Dict[str, Any], dry_run: bool = False) -> Dict[str,
         "asset": asset_info,
         "output_dir": str(out_dir),
         "primary_output": last_valid_mesh or plan["primary_output"],
+        "selection_notes": plan.get("selection_notes", []),
         "status": final_status,
         "elapsed_sec": round(time.perf_counter() - t0, 3),
         "stages": stage_results,
@@ -994,13 +1021,17 @@ def render_summary_markdown(report: Dict[str, Any]) -> str:
             f"| `{fname}` | `{profile}` | `{stage_chain}` | `{qa_status}` | **{item['status']}** | {item['elapsed_sec']:.2f}s |"
         )
 
-    issues = [it for it in report["assets"] if it["status"] in ("WARN", "FAIL")]
+    issues = [it for it in report["assets"] if it["status"] in ("WARN", "FAIL") or it.get("selection_notes")]
     if issues:
         lines.extend(["", "## Warnings & Repair Hints", ""])
         for it in issues:
             lines.append(f"### `{it['asset']['filename']}` ({it['status']})")
             if it.get("error"):
                 lines.append(f"- Error: {it['error']}")
+            if it.get("deferred_reason"):
+                lines.append(f"- Deferred: {it['deferred_reason']}")
+            for note in it.get("selection_notes", []):
+                lines.append(f"- Selection: {note}")
             qa = it.get("qa_report") or {}
             if qa.get("recommended_skill"):
                 lines.append(f"- Recommended Skill: `{qa['recommended_skill']}`")
@@ -1027,7 +1058,7 @@ def cmd_inspect(args: argparse.Namespace) -> int:
     for fpath in files:
         info = classify_asset(fpath, profile_override=args.profile)
         slug = _make_slug(fpath, used_slugs)
-        plan = build_asset_plan(info, preview_out / slug, skills, skip_qa=args.skip_qa)
+        plan = build_asset_plan(info, preview_out / slug, skills, skip_qa=args.skip_qa, native_first=args.native_first)
         plans.append(plan)
 
     payload = {
@@ -1049,6 +1080,7 @@ def run_pipeline(
     dry_run: bool = False,
     skip_qa: bool = False,
     skills_root: Optional[Path] = None,
+    native_first: bool = False,
 ) -> Dict[str, Any]:
     t_start = time.perf_counter()
     resolved_skills_root = skills_root.resolve() if skills_root else default_skills_root()
@@ -1060,7 +1092,7 @@ def run_pipeline(
     for fpath in files:
         info = classify_asset(fpath, profile_override=profile)
         slug = _make_slug(fpath, used_slugs)
-        plan = build_asset_plan(info, output_dir.resolve() / slug, skills, skip_qa=skip_qa)
+        plan = build_asset_plan(info, output_dir.resolve() / slug, skills, skip_qa=skip_qa, native_first=native_first)
         res = execute_asset_plan(plan, dry_run=dry_run)
         results.append(res)
 
@@ -1078,6 +1110,7 @@ def run_pipeline(
         "profile_override": profile,
         "dry_run": dry_run,
         "skip_qa": skip_qa,
+        "native_first": native_first,
         "summary": {
             "total": len(results),
             "passed": passed,
@@ -1110,6 +1143,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         dry_run=args.dry_run,
         skip_qa=args.skip_qa,
         skills_root=skills_root,
+        native_first=args.native_first,
     )
     print(json.dumps(report, indent=2))
     return 0 if report["summary"]["failed"] == 0 else 1
@@ -1303,6 +1337,19 @@ def cmd_self_test(args: argparse.Namespace) -> int:
         elif sprite_report["qa_report"]["metrics"].get("alpha_fringe_ring_pct") != 0.0:
             assertions.append(f"Sprite alpha fringe was not repaired: {sprite_report['qa_report']}")
 
+        # Native-first must not silently pass a material with no generated asset,
+        # and must preserve deterministic voice mastering/QA without mouth guesses.
+        deferred = run_pipeline(pixel_path, tmp_root / "deferred_pbr", profile="pbr",
+                                native_first=True, skills_root=skills_root)["assets"][0]
+        if deferred["status"] != "WARN" or deferred["primary_output"] is not None or deferred["artifacts"] or not deferred.get("deferred_reason"):
+            assertions.append(f"Native-first PBR not correctly deferred: {deferred}")
+        voice_plan = build_asset_plan(classify_asset(sfx_path, profile_override="voice"),
+                                      tmp_root / "voice_preview", discover_skills(skills_root),
+                                      native_first=True)
+        voice_ids = [st["stage_id"] for st in voice_plan["stages"]]
+        if voice_ids != ["voice_master", "qa_gate"]:
+            assertions.append(f"Native-first voice plan did not preserve mastering and QA: {voice_ids}")
+
         report_json = out_dir / "pipeline_report.json"
         summary_md = out_dir / "pipeline_summary.md"
         if not report_json.is_file():
@@ -1362,6 +1409,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_inspect.add_argument("--skip-qa", action="store_true", help="Omit game-asset-qa-gate stage")
     p_inspect.add_argument("--skills-root", default=None, help="Path to sibling skills/ directory")
+    p_inspect.add_argument("--native-first", action="store_true", help="Defer PBR estimates and omit approximate voice mouth cues; does not invoke external tools")
 
     p_run = sub.add_parser(
         "run",
@@ -1378,6 +1426,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--dry-run", action="store_true", help="Preview plan without executing sibling scripts")
     p_run.add_argument("--skip-qa", action="store_true", help="Skip game-asset-qa-gate at the end")
     p_run.add_argument("--skills-root", default=None, help="Path to sibling skills/ directory")
+    p_run.add_argument("--native-first", action="store_true", help="Defer PBR estimates and omit approximate voice mouth cues; does not invoke external tools")
 
     p_test = sub.add_parser(
         "self-test",

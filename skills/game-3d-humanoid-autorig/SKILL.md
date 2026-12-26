@@ -1,11 +1,16 @@
 ---
 name: game-3d-humanoid-autorig
-description: Pure-Python (zero GPU / zero Blender) 3D humanoid auto-rigging and glTF 2.0 skinning pipeline for static A-pose/T-pose AI meshes (.glb/.obj from Tripo, Meshy, Hunyuan3D). Places a standard 19-bone Mixamo/Godot 4 SkeletonProfileHumanoid/Unity Humanoid skeleton, computes smooth bone-capsule distance + Laplacian mesh-graph diffused skinning weights (JOINTS_0 uint16 + WEIGHTS_0 float32, top-4 strictly normalized to sum=1.0), writes exact column-major inverseBindMatrices, and optionally embeds procedural Idle and Walk glTF animations. Use when the user wants to auto-rig AI 3D characters, generate skinned humanoid GLB files, bind a 19-bone skeleton, add Idle/Walk animations, or prepare Tripo/Meshy/Hunyuan3D characters for Godot 4 Skeleton3D, Unity Humanoid, Unreal, or Blender (3D人形自动绑骨, AI角色自动骨骼绑定, glTF 2.0蒙皮导出, 19骨骼标准人形骨架, 拉普拉斯权重平滑, 逆绑定矩阵, 内置待机行走动画, Godot Skeleton3D, Unity Humanoid, Tripo/Meshy/Hunyuan3D角色绑骨).
+description: CPU-only approximate humanoid skinning and GLB export for clean A/T-pose meshes. Prefer an existing verified rig or specialist rigging model/tool. Includes 19-bone placement, normalized weights, inverse bind matrices and simple Idle/Walk fallback clips. (人形自动绑骨, glTF蒙皮, 骨骼权重)
 ---
 
 # 3D Humanoid Auto-Rigging & glTF 2.0 Skinning Pipeline
 
-Convert any static A-pose or T-pose AI-generated humanoid mesh (`.glb`, `.gltf`, `.obj`, `.ply`, `.stl` from Tripo, Meshy, Hunyuan3D, or Rodin) into a **spec-compliant skinned binary glTF 2.0 (`.glb`)** with a canonical 19-bone humanoid skeleton, smooth topology-aware skinning weights, exact `inverseBindMatrices`, and ready-to-play procedural `Idle` and `Walk` animations  -  with **zero GPU and zero Blender dependency**.
+## Selection policy
+
+Prefer existing skinning or a validated specialist rigging tool/model for characters with complex anatomy, clothing, poses or accessories. The included geometric 19-bone heuristic remains a CPU-only fallback, not a universal rigger. Check joint positions, deform poses, weight normalization and bind matrices before export. Do not overwrite a valid rig. See [skill lifecycle policy](../../docs/skill-management.md).
+
+
+Attempt to rig a clean static A-pose or T-pose AI-generated humanoid mesh (`.glb`, `.gltf`, `.obj`, `.ply`, `.stl` from Tripo, Meshy, Hunyuan3D, or Rodin) into a **spec-compliant skinned binary glTF 2.0 (`.glb`)** with a canonical 19-bone humanoid skeleton, smooth topology-aware skinning weights, exact `inverseBindMatrices`, and ready-to-play procedural `Idle` and `Walk` animations  -  with **zero GPU and zero Blender dependency**.
 
 ## Canonical 19-Bone Humanoid Skeleton
 

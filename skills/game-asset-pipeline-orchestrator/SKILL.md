@@ -7,6 +7,10 @@ description: Master cross-skill game asset pipeline orchestrator sitting on top 
 
 Master cross-skill orchestrator that sits on top of the `ai-game-assets` skill suite. Given any single raw asset file or mixed directory, it automatically inspects and classifies each file, chains the right sibling skill scripts in deterministic order, validates outputs with `game-asset-qa-gate`, and writes unified machine-readable (`pipeline_report.json`) and human-readable (`pipeline_summary.md`) reports.
 
+## Capability selection
+
+Read the [skill lifecycle policy](../../docs/skill-management.md). Inspect before execution, prefer supplied valid maps/rigs/timing, and use native or specialist tools where suitable. The existing automatic routing is a backward-compatible CPU fallback, not a quality guarantee. In particular, the PBR route estimates material maps from color, and the voice route estimates mouth cues; these are not measured material properties or speech alignment. Use `--native-first` to defer PBR estimation and skip approximate mouth cues while retaining deterministic dialogue mastering. The deferred PBR case is reported as WARN without a generated asset; the flag does not invoke any external tool.
+
 ## Routing Matrix Across All Asset Types
 
 | Profile | Detection Cues (Auto Mode) | Stage 1 | Stage 2 | Stage 3 (Optional) | Final QA Gate |

@@ -1,9 +1,14 @@
 ---
 name: game-2d-rig-part-cutter
-description: Slice transparent RGBA 2D character sprites into hierarchical skeletal cutout parts with circular joint-cap overlap padding (preventing seam gaps up to ±45° limb rotations) and export Spine-compatible skeleton JSON (`skeleton`, `bones`, `slots`, `skins`) plus Godot 4 `Skeleton2D`/`Bone2D`/`Sprite2D` `.tscn` scenes. Supports automatic `--preset humanoid` anatomical silhouette partitioning (`torso`, `head`, `arm_l`, `arm_r`, `leg_l`, `leg_r`) or custom JSON/mask/polygon part definitions, nearest-interior RGB dilation with smooth radial joint caps, and parent-relative bone offsets. Use when the user wants to cut a 2D character into skeletal parts, prepare AI-generated characters for Spine or Godot 2D rigging, add circular joint overlap padding at elbows/knees/shoulders/hips, fix rotating limb seam gaps, or export Spine JSON and Godot 4 Skeleton2D `.tscn` cutout rigs (2D骨骼拆件, 角色肢体切分, 关节重叠圆帽补全, 旋转防露缝, 2D剪纸骨骼绑定, Spine JSON导出, Godot Skeleton2D导出, Bone2D场景生成, 2D角色绑定预处理).
+description: Prepare 2D character parts for Spine and Godot Skeleton2D using explicit masks/pivots and deterministic joint-cap overlap. Automatic six-part silhouette cutting is a limited fallback for clean A/T poses; prefer existing layers or model-assisted segmentation. (2D骨骼拆件, 防露缝, Spine, Godot)
 ---
 
 # 2D Character Skeletal Part Cutter & Spine / Godot Skeleton2D Exporter
+
+## Selection policy
+
+Prefer supplied layers, explicit masks and pivots, or model-assisted part identification for actual characters. Use the deterministic joint-cap and export tools on that data. The six-part humanoid silhouette heuristic is a fallback for clean A/T poses; occluded geometry requires separate reconstruction and visual validation. See [skill lifecycle policy](../../docs/skill-management.md).
+
 
 Convert a single transparent RGBA 2D character sprite into **animation-ready skeletal cutout parts** with **circular joint-cap overlap padding**, ready for direct import into **Spine (`skeleton.json`)** and **Godot 4 (`Skeleton2D` / `Bone2D` `.tscn`)**.
 
