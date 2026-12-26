@@ -20,7 +20,8 @@ Every threshold in `scripts/asset_qa_gate.py` maps directly to official engine i
 | **2D** | `NORMAL_MAP_NEGATIVE_Z` / `NORMAL_MAP_NON_UNIT_LENGTH` | `<= 1.0%` pixels with `Z <= 0`, `mean Z >= 0.2`, `mean |len - 1| <= 0.12` | Godot OpenGL tangent-space normal map (`X+, Y+, Z+`) and `RGTC` normal compression |
 | **3D** | `MESH_TRIANGLE_BUDGET_EXCEEDED` | `<= 50,000` triangles (configurable) | Unreal Data Validation performance budgets & real-time LOD targets |
 | **3D** | `MESH_NON_MANIFOLD_EDGES` / `MESH_NOT_WATERTIGHT` | `0` non-manifold edges (`> 2` incident faces); watertight `WARN` (`FAIL` with `--require-watertight`) | Clean manifold topology for lighting, baking, and physics collision |
-| **3D** | `MESH_FLOATING_ISLANDS` | `<= 1` connected component | Prunes AI-generated stray floating geometry debris |
+| **3D** | `MESH_SUSPECTED_DEBRIS` / `MESH_MULTIPART_REVIEW` | Auto: distant tiny (<2% of largest area) components fail heuristic; other multipart geometry warns | Spatial AABB proximity after position welding; not semantic classification |
+| **3D** | `MESH_FLOATING_ISLANDS` | Only explicit `--max-islands N` / `--island-policy single` | Strict project-specific limit; no destructive auto-repair suggestion |
 | **3D** | `MESH_PIVOT_NOT_GROUNDED` | Bottom-center offset `<= 0.05m` from `(0, 0, 0)` (`+Y` up) | glTF 2.0 / Godot / Unity grounded placement pivot |
 | **3D** | `MESH_METRIC_SCALE_OUT_OF_BOUNDS` | Max extent within `[0.05m, 20.0m]` | glTF 2.0 real-world meter scale convention |
 | **Audio** | `AUDIO_LEADING_SILENCE` | `<= 20.0 ms` below `-50 dBFS` | Godot WAV `Trim` (`-50 dB`) latency elimination |
@@ -28,6 +29,8 @@ Every threshold in `scripts/asset_qa_gate.py` maps directly to official engine i
 | **Audio** | `AUDIO_RMS_OUT_OF_RANGE` | Active RMS within `[-30.0, -6.0] dBFS` | Consistent in-game loudness across SFX/BGM |
 | **Audio** | `AUDIO_CHANNEL_POLICY_MISMATCH` | `mono` (1ch) for 3D SFX, `stereo` (2ch) for BGM/ambient | Unity AudioClip `Force To Mono` for 3D spatialized SFX |
 | **Audio** | `AUDIO_LOOP_SEAM_CLICK` | Wrap sample jump `<= 0.05` and edge RMS jump `<= 6.0 dB` | Seamless zero-click looping for ambient/BGM WAVs |
+
+These numeric limits are repository QA policies, not universal engine requirements. Auto island mode retains counts and flags plausible debris; for reviewed multipart props use `--island-policy multipart` (distant tiny pieces remain WARN); for a true single shell use `--island-policy single` or an explicit `--max-islands N`. AABB proximity is conservative and cannot prove intent. Never remove geometry merely to satisfy a component count.
 
 ## Autonomous Self-Healing Loop
 
@@ -78,7 +81,7 @@ python3 scripts/asset_qa_gate.py check-3d prop_clean.glb \
   --min-scale-m 0.1 \
   --max-scale-m 5.0 \
   --max-pivot-offset-m 0.05 \
-  --max-islands 1
+  --island-policy auto
 ```
 
 ### 3. Validate Game Audio (`check-audio`)

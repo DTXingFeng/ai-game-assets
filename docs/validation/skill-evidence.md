@@ -54,3 +54,5 @@ Record a row per distinct technique, not just a generic source list:
 - For a lost source, mark `original source: unresolved` until the original author or URL can be verified. Treat threshold claims as hypotheses until supported by direct evidence. Do not substitute a random similar tutorial for the original.
 
 See [real-asset validation cases](real-asset-cases.md) for reproducible inputs, commands and measured results.
+
+**Follow-up (same day):** See [3D regression results](mesh-fix-regression.md) for the hole-filling rollback and dependency, multipart QA policy and PBR optimizer fidelity fixes. Original failed observations above are intentionally retained.

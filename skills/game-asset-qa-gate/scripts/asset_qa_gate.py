@@ -82,7 +82,7 @@ def _finalize_report(
         status = "PASS"
 
     primary = None
-    for sev in ("FAIL", "WARN"):
+    for sev in (status,):
         for v in violations:
             if v["severity"] == sev and v.get("recommended_skill"):
                 primary = v
@@ -371,13 +371,18 @@ def check_3d(
     min_scale_m: float = 0.05,
     max_scale_m: float = 20.0,
     max_pivot_offset_m: float = 0.05,
-    max_islands: int = 1,
+    max_islands: Optional[int] = None,
     require_watertight: bool = False,
+    island_policy: str = "auto",
 ) -> Dict[str, Any]:
     path = Path(input_path)
     if not path.exists():
         raise FileNotFoundError(f"3D mesh not found: {input_path}")
 
+    if island_policy not in ("auto", "single", "multipart"):
+        raise ValueError("island_policy must be auto, single or multipart")
+    if max_islands is not None and max_islands < 1:
+        raise ValueError("max_islands must be at least 1")
     loaded = trimesh.load(str(path), force="mesh")
     if isinstance(loaded, trimesh.Scene):
         geoms = list(loaded.geometry.values())
@@ -400,6 +405,8 @@ def check_3d(
         boundary_edges = 0
 
     is_watertight = bool(mesh.is_watertight)
+    suspect_islands = 0
+    substantial_islands = 0
     if len(mesh.faces) > 0 and len(mesh.vertices) > 0:
         from scipy.sparse import csr_matrix
         from scipy.sparse.csgraph import connected_components as _cc
@@ -413,8 +420,37 @@ def check_3d(
         _r = np.concatenate([_qf[:, 0], _qf[:, 1], _qf[:, 2], _qf[:, 1], _qf[:, 2], _qf[:, 0]])
         _c = np.concatenate([_qf[:, 1], _qf[:, 2], _qf[:, 0], _qf[:, 0], _qf[:, 1], _qf[:, 2]])
         _adj = csr_matrix((np.ones(len(_r), dtype=np.int8), (_r, _c)), shape=(_nu, _nu))
-        island_count, _ = _cc(_adj, directed=False)
-        island_count = int(island_count)
+        _, labels = _cc(_adj, directed=False)
+        # Ignore unused vertices and group UV-split vertices by position.
+        face_labels = labels[_qf[:, 0]]
+        _, face_ids = np.unique(face_labels, return_inverse=True)
+        island_count = int(face_ids.max()) + 1
+        if island_count > 1:
+            areas = np.bincount(face_ids, weights=mesh.area_faces)
+            substantial = set(np.flatnonzero(areas >= float(areas.max()) * 0.02).tolist())
+            substantial_islands = len(substantial)
+            points = mesh.vertices[mesh.faces]
+            mins = np.full((island_count, 3), np.inf)
+            maxs = np.full((island_count, 3), -np.inf)
+            np.minimum.at(mins, face_ids, points.min(axis=1))
+            np.maximum.at(maxs, face_ids, points.max(axis=1))
+            # A small piece contacting a major piece (or another attached
+            # detail) is not evidence of debris. Inspect distant tiny pieces
+            # conservatively; AABB contact alone does not certify geometry.
+            attached = set(substantial)
+            queue = list(substantial)
+            limit = max(1e-6, _diag * 0.01)
+            while queue:
+                i = queue.pop()
+                gaps = np.linalg.norm(np.maximum(0, np.maximum(
+                    mins - maxs[i], mins[i] - maxs)), axis=1)
+                for j in np.flatnonzero(gaps <= limit):
+                    if int(j) not in attached:
+                        attached.add(int(j))
+                        queue.append(int(j))
+            suspect_islands = island_count - len(attached)
+        else:
+            substantial_islands = island_count
     else:
         island_count = 0
 
@@ -437,6 +473,9 @@ def check_3d(
         "boundary_edges": boundary_edges,
         "is_watertight": is_watertight,
         "island_count": island_count,
+        "island_policy": island_policy,
+        "substantial_islands": substantial_islands,
+        "suspected_detached_debris": suspect_islands,
         "extents_m": [round(float(x), 4) for x in extents],
         "max_extent_m": round(max_extent_m, 4),
         "pivot_bottom_center_xyz": [round(center_x, 4), round(bottom_y, 4), round(center_z, 4)],
@@ -475,19 +514,40 @@ def check_3d(
             "message": f"Mesh is not watertight ({boundary_edges} open boundary edges).",
             "actual": False,
             "threshold": "watertight == True",
-            "recommended_skill": "ai-3d-mesh-pipeline",
-            "repair_command": _repair_cmd("ai-3d-mesh-pipeline", str(path)),
+            "recommended_skill": "ai-3d-mesh-pipeline" if require_watertight else None,
+            "repair_command": _repair_cmd("ai-3d-mesh-pipeline", str(path)) if require_watertight else None,
         })
 
-    if island_count > max_islands:
+    limit = max_islands if max_islands is not None else (1 if island_policy == "single" else None)
+    if limit is not None and island_count > limit:
         violations.append({
             "rule": "MESH_FLOATING_ISLANDS",
             "severity": "FAIL",
-            "message": f"Mesh contains {island_count} disconnected islands (max allowed: {max_islands}).",
+            "message": f"Mesh contains {island_count} components; exceeds explicit limit {limit}. Review legitimate parts before removing anything.",
             "actual": island_count,
-            "threshold": f"<= {max_islands}",
-            "recommended_skill": "ai-3d-mesh-pipeline",
-            "repair_command": _repair_cmd("ai-3d-mesh-pipeline", str(path)),
+            "threshold": f"<= {limit}",
+            "recommended_skill": None,
+            "repair_command": None,
+        })
+    elif limit is None and suspect_islands > 0:
+        violations.append({
+            "rule": "MESH_SUSPECTED_DEBRIS",
+            "severity": "WARN" if island_policy == "multipart" else "FAIL",
+            "message": f"{suspect_islands} tiny components are spatially detached from substantial parts. Review before removing.",
+            "actual": suspect_islands,
+            "threshold": "no distant tiny components (heuristic)",
+            "recommended_skill": None,
+            "repair_command": None,
+        })
+    elif limit is None and island_count > 1 and island_policy == "auto":
+        violations.append({
+            "rule": "MESH_MULTIPART_REVIEW",
+            "severity": "WARN",
+            "message": f"Mesh contains {island_count} components with no distant tiny debris detected; confirm intentional construction or use the multipart policy.",
+            "actual": island_count,
+            "threshold": "review intentional parts",
+            "recommended_skill": None,
+            "repair_command": None,
         })
 
     if pivot_offset_m > max_pivot_offset_m:
@@ -784,7 +844,8 @@ def audit_dir(
                 min_scale_m=float(cfg.get("min_scale_m", 0.05)),
                 max_scale_m=float(cfg.get("max_scale_m", 20.0)),
                 max_pivot_offset_m=float(cfg.get("max_pivot_offset_m", 0.05)),
-                max_islands=int(cfg.get("max_islands", 1)),
+                max_islands=int(cfg["max_islands"]) if cfg.get("max_islands") is not None else None,
+                island_policy=str(cfg.get("island_policy", "auto")),
                 require_watertight=bool(cfg.get("require_watertight", False)),
             )
             results.append(res)
@@ -972,6 +1033,24 @@ def run_self_test() -> int:
         assert r_ok_mesh["status"] == "PASS", f"Expected PASS for clean mesh: {r_ok_mesh}"
         checks_summary.extend([r_bad_mesh, r_ok_mesh])
 
+        # Intentional multipart prop: adjacent bolt and main body. A
+        # distant small component must still trigger auto QA.
+        main = trimesh.creation.box(extents=[1, 1, 1])
+        main.apply_translation([0, .5, 0])
+        detail = trimesh.creation.box(extents=[.06, .06, .06])
+        detail.apply_translation([.53, .5, 0])
+        distant = detail.copy()
+        distant.apply_translation([0, 2, 0])
+        p_parts = root / "multipart_temp.glb"
+        trimesh.util.concatenate([main, detail]).export(p_parts)
+        assert check_3d(str(p_parts), max_pivot_offset_m=.1)["status"] == "WARN"
+        assert check_3d(str(p_parts), max_pivot_offset_m=.1, island_policy="multipart")["status"] == "PASS"
+        assert check_3d(str(p_parts), max_pivot_offset_m=.1, max_islands=1)["status"] == "FAIL"
+        trimesh.util.concatenate([main, detail, distant]).export(p_parts)
+        assert any(v["rule"] == "MESH_SUSPECTED_DEBRIS" and v["severity"] == "FAIL"
+                   for v in check_3d(str(p_parts), max_pivot_offset_m=.1)["violations"])
+        p_parts.unlink()
+
         # --- 6. Game Audio WAV (with --loop) ---
         sr = 44100
         # Defective: stereo (violates mono SFX policy), 150ms leading silence, clipped 0 dBFS, loop click
@@ -1063,7 +1142,8 @@ def build_parser() -> argparse.ArgumentParser:
     p3d.add_argument("--min-scale-m", type=float, default=0.05)
     p3d.add_argument("--max-scale-m", type=float, default=20.0)
     p3d.add_argument("--max-pivot-offset-m", type=float, default=0.05)
-    p3d.add_argument("--max-islands", type=int, default=1)
+    p3d.add_argument("--max-islands", type=int, default=None, help="Explicit strict component-count limit")
+    p3d.add_argument("--island-policy", choices=["auto", "single", "multipart"], default="auto", help="Auto flags distant tiny parts, single requires one component, multipart accepts reviewed assemblies")
     p3d.add_argument("--require-watertight", action="store_true")
 
     # check-audio
@@ -1126,6 +1206,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             max_scale_m=args.max_scale_m,
             max_pivot_offset_m=args.max_pivot_offset_m,
             max_islands=args.max_islands,
+            island_policy=args.island_policy,
             require_watertight=args.require_watertight,
         )
         print(json.dumps(report, indent=2))

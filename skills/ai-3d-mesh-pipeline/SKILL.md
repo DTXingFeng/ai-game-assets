@@ -18,10 +18,10 @@ AI mesh generators routinely output dense, uncalibrated geometry with five recur
 
 ## Setup & Dependencies
 
-Requires Python 3.10+ with `numpy`, `scipy`, and `trimesh`. Installing `fast-simplification` enables high-speed C++ Garland–Heckbert Quadric Error Metric (QEM) decimation; if unavailable, the script automatically falls back to a built-in pure-NumPy/SciPy adaptive vertex-clustering decimator.
+Requires Python 3.10+ with `numpy`, `scipy`, `trimesh` and `networkx` for hole filling. Installing `fast-simplification` enables high-speed C++ Garland–Heckbert Quadric Error Metric (QEM) decimation; if unavailable, the script automatically falls back to a built-in pure-NumPy/SciPy adaptive vertex-clustering decimator.
 
 ```bash
-pip install --user trimesh fast-simplification
+pip install --user numpy scipy trimesh fast-simplification networkx
 ```
 
 Script path: `scripts/mesh_pipeline.py`
@@ -54,7 +54,8 @@ python3 scripts/mesh_pipeline.py clean raw_character.glb hero_clean.glb \
 Key flags:
 - `--preset godot|unity|unreal`: Sets engine up-axis (`y` for Godot/Unity, `z` for Unreal) and Unreal cm scaling (`100x` if no `--target-height`/`--target-max-dim` is given).
 - `--from-axis`: `none`, `z_up_to_y_up` (`-90° X`), `y_up_to_z_up` (`+90° X`), `flip_forward` (`180° Y`), `z_up_to_y_up_minus_z` (`-90° X` then `180° Y`).
-- `--min-island-ratio 0.02`: Drops floating debris islands smaller than 2% of the main body's face count/area while preserving legitimate detached parts (e.g., eyes, shields). Use `--largest-only` to keep strictly one component.
+- `--min-island-ratio 0.02`: Consider small components for removal only if spatially detached from retained parts (1% of the mesh diagonal proximity). Set to 0 to preserve all parts; use `--largest-only` only when explicitly appropriate. This is a heuristic, not a semantic classification.
+- Hole filling operates on a copy and rolls back if new non-manifold, duplicate or degenerate faces appear. Inspect the reported `hole_fill_status`; an open surface may be intentional. Use `--no-fill-holes` to preserve it. Missing networkx is an error, not a silent skip.
 - `--merge-uv`: Off by default so UV seams are not welded. Enable only when re-unwrapping UVs downstream.
 - `--target-height <m>` or `--target-max-dim <m>` or `--unit-scale <factor>`: Uniform real-world metric scaling.
 - `--pivot bottom-center|center|none`: Grounds `(cx, min_y, cz)` (or `(cx, cy, min_z)` for Z-up) to `(0, 0, 0)`.

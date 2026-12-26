@@ -129,3 +129,5 @@ python skills/game-sdf-font-atlas/scripts/sdf_font_atlas.py preview --atlas-json
 2. QA default one-island policy rejects legitimate multipart objects; implement asset-specific policy and distinguish UV seams/intentional pieces from actual debris.
 3. Optimizer success on import does not prove shading preservation. Audit texture channel export and render comparison.
 4. Keep the ten S-only skills and partial branches visible in [coverage matrix](skill-evidence.md). Prioritize actual mesh deformation, normal-map lighting, engine tile movement and local ComfyUI workflow. Record failure as failure, even when a CLI exits 0.
+
+**Follow-up:** The three issues above were addressed and retested; see [3D regression results](mesh-fix-regression.md). This page preserves the original failed measurements for comparison.

@@ -924,6 +924,18 @@ def execute_asset_plan(plan: Dict[str, Any], dry_run: bool = False) -> Dict[str,
                     pipeline_warned = True
             else:
                 stage_entry["status"] = "PASS"
+                if st["stage_id"] == "mesh_clean":
+                    parsed = _parse_json_from_stdout(proc.stdout) or {}
+                    stage_entry["hole_fill_status"] = parsed.get("pipeline_log", {}).get("hole_fill_status")
+                    if parsed.get("status") == "WARN":
+                        stage_entry["status"] = "WARN"
+                        pipeline_warned = True
+                if st["stage_id"] == "gltf_optimize":
+                    parsed = _parse_json_from_stdout(proc.stdout) or {}
+                    if parsed.get("skipped_primitives"):
+                        stage_entry["status"] = "WARN"
+                        stage_entry["skipped_primitives"] = parsed["skipped_primitives"]
+                        pipeline_warned = True
                 stage_results.append(stage_entry)
 
     artifacts = sorted(str(p) for p in out_dir.rglob("*") if p.is_file())

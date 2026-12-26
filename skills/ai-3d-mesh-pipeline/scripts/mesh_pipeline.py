@@ -408,14 +408,27 @@ def clean_mesh(
         if largest_only:
             kept = [comps[0]]
         else:
-            kept = [
-                c
-                for c in comps
+            # Area/triangle counts alone cannot distinguish a tiny legitimate
+            # ornament, eye or bolt from detached debris. Keep small parts
+            # whose bounding boxes touch/approach a retained component.
+            substantial = [
+                i for i, c in enumerate(comps)
                 if (len(c.faces) >= max_faces * min_island_ratio)
                 or (max_area > 0 and float(c.area) >= max_area * min_island_ratio)
             ]
-            if not kept:
-                kept = [comps[0]]
+            kept_ids = set(substantial or [0])
+            bounds = np.array([c.bounds for c in comps])
+            gap_limit = max(1e-6, float(np.linalg.norm(m.extents)) * 0.01)
+            queue = list(kept_ids)
+            while queue:
+                i = queue.pop()
+                gap = np.linalg.norm(np.maximum(0, np.maximum(
+                    bounds[:, 0] - bounds[i, 1], bounds[i, 0] - bounds[:, 1])), axis=1)
+                for j in np.flatnonzero(gap <= gap_limit):
+                    if int(j) not in kept_ids:
+                        kept_ids.add(int(j))
+                        queue.append(int(j))
+            kept = [c for i, c in enumerate(comps) if i in kept_ids]
         removed_count = len(comps) - len(kept)
         if removed_count > 0:
             m = kept[0] if len(kept) == 1 else trimesh.util.concatenate(kept)
@@ -426,13 +439,30 @@ def clean_mesh(
     else:
         log["steps"].append("remove_floating_islands(total=1, kept=1, removed=0)")
 
-    # 5. Fill small pinholes & repair normals/winding
+    # 5. Fill small pinholes & repair normals/winding. Do not silently
+    # claim success if a dependency is missing or repair raises.
+    log["hole_fill_status"] = "disabled" if not fill_holes else "already_watertight"
     if fill_holes and not m.is_watertight:
+        # A UV seam or an intentionally open surface is not always a hole.
+        # Try on a copy; reject a repair that introduces non-manifold edges
+        # or degenerate/duplicate triangles instead of damaging the asset.
+        candidate = m.copy()
+        before_edges = compute_edge_stats(m)
         try:
-            filled = trimesh.repair.fill_holes(m)
+            filled = trimesh.repair.fill_holes(candidate)
+        except ModuleNotFoundError as exc:
+            raise RuntimeError("Hole filling requires networkx; install requirements.txt or explicitly use --no-fill-holes.") from exc
+        after_edges = compute_edge_stats(candidate)
+        unsafe = (after_edges["non_manifold_edges"] > before_edges["non_manifold_edges"]
+                  or not np.all(candidate.unique_faces())
+                  or not np.all(candidate.nondegenerate_faces(height=1e-8)))
+        if unsafe:
+            log["hole_fill_status"] = "unsafe_repair_rejected"
+            log["steps"].append("fill_holes(rejected=would_damage_topology)")
+        else:
+            m = candidate
+            log["hole_fill_status"] = "watertight" if filled else "open_boundaries_remain"
             log["steps"].append(f"fill_holes(watertight={bool(filled)})")
-        except Exception as exc:
-            log["steps"].append(f"fill_holes(skipped={type(exc).__name__})")
 
     if fix_normals and len(m.faces) > 0:
         repair_winding_and_normals(m)
@@ -743,6 +773,7 @@ def cmd_clean(args: argparse.Namespace) -> int:
         "input_file": str(in_path),
         "output_file": str(saved),
         "pipeline_log": log,
+        "status": "WARN" if log["hole_fill_status"] in ("open_boundaries_remain", "unsafe_repair_rejected") else "PASS",
         "before": before,
         "after": after,
     }
@@ -812,6 +843,7 @@ def cmd_batch(args: argparse.Namespace) -> int:
                 "output_file": str(out_file),
                 "input_faces": log["input_faces"],
                 "output_faces": log["output_faces"],
+                "hole_fill_status": log["hole_fill_status"],
                 "after": inspect_mesh(cleaned, up_axis=up_axis),
             }
             if ratios:
@@ -933,6 +965,20 @@ def cmd_self_test(_args: argparse.Namespace) -> int:
 
         # Also verify pure-NumPy fallback decimator directly
         fb_mesh, fb_method = decimate_mesh(reloaded_clean, target_faces=800, force_fallback=True)
+
+        # Explicitly exercise networkx-backed repair, not only closed meshes.
+        open_box = trimesh.creation.box()
+        open_box.update_faces(np.arange(len(open_box.faces)) != 0)
+        hole_repaired, hole_log = clean_mesh(open_box, min_island_ratio=0)
+        assert hole_repaired.is_watertight and hole_log["hole_fill_status"] == "watertight"
+        # A tiny bolt touching a large prop must survive size filtering.
+        main = trimesh.creation.box(extents=[2, 2, 2]).subdivide().subdivide().subdivide()
+        bolt = trimesh.creation.box(extents=[0.02, 0.02, 0.02])
+        bolt.apply_translation([1.01, 0, 0])
+        far = bolt.copy()
+        far.apply_translation([3, 0, 0])
+        parts, _ = clean_mesh(trimesh.util.concatenate([main, bolt, far]), min_island_ratio=0.05)
+        assert len(split_connected_components_scipy(parts)) == 2, "Attached detail lost or distant debris retained"
 
         # Assertions
         assert before["connected_components"] == 6, f"Expected 6 raw islands, got {before['connected_components']}"

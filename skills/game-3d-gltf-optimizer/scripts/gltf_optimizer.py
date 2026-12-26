@@ -17,17 +17,21 @@ Dependencies: numpy, scipy, Pillow, trimesh (CPU-only, zero GPU/Blender required
 from __future__ import annotations
 
 import argparse
+import base64
+import io
 import collections
 import json
 import math
 import os
 import shutil
 import subprocess
+import struct
 import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import unquote, unquote_to_bytes, urlsplit
 
 import numpy as np
 from PIL import Image
@@ -737,6 +741,314 @@ def _maybe_run_external_tools(
     return info
 
 
+# Material-preserving direct glTF path. Keep glTF JSON and all referenced
+# attributes (including tangents), rather than reconstructing diffuse-only
+# materials from trimesh visual objects.
+_COMPONENT = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
+_COMPONENTS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+
+
+def _local_resource(uri: str, parent: Path) -> bytes:
+    if uri.startswith("data:"):
+        head, body = uri.split(",", 1)
+        return base64.b64decode(body) if ";base64" in head else unquote_to_bytes(body)
+    if urlsplit(uri).scheme or urlsplit(uri).netloc:
+        raise ValueError("Remote resource URI is not supported; supply local glTF resources.")
+    return (parent / unquote(uri)).read_bytes()
+
+
+def _load_gltf_document(path: Path):
+    """Read GLB or local glTF; capture a byte-exact payload for each view."""
+    bin_chunk = b""
+    if path.suffix.lower() == ".glb":
+        raw = path.read_bytes()
+        magic, version, size = struct.unpack_from("<4sII", raw)
+        if magic != b"glTF" or version != 2 or size != len(raw):
+            raise ValueError("Expected valid glTF 2.0 GLB")
+        doc = None
+        pos = 12
+        while pos < size:
+            length, kind = struct.unpack_from("<I4s", raw, pos)
+            pos += 8
+            if pos + length > size:
+                raise ValueError("Invalid GLB chunk size")
+            payload = raw[pos:pos + length]
+            pos += length
+            if kind == b"JSON":
+                doc = json.loads(payload)
+            elif kind == b"BIN\0":
+                bin_chunk = payload
+            else:
+                raise ValueError("Unknown GLB chunk; refusing a potentially lossy rewrite")
+        if doc is None:
+            raise ValueError("Missing glTF JSON chunk")
+    else:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    # Material extensions and texture transforms reference textures, not raw
+    # byte offsets. Reject other extensions rather than rewriting unknown
+    # compressed/packed geometry or external references.
+    unsupported = [x for x in set(doc.get("extensionsUsed", [])) | set(doc.get("extensionsRequired", []))
+                   if not x.startswith("KHR_materials_") and x != "KHR_texture_transform"]
+    if unsupported:
+        raise ValueError(f"Unsupported glTF extensions for safe optimization: {sorted(unsupported)}")
+    buffers = []
+    for i, buf in enumerate(doc.get("buffers", [])):
+        data = _local_resource(buf["uri"], path.parent) if "uri" in buf else bin_chunk
+        if len(data) < buf["byteLength"]:
+            raise ValueError(f"Truncated glTF buffer {i}")
+        buffers.append(data)
+    views = []
+    for view in doc.setdefault("bufferViews", []):
+        start = view.get("byteOffset", 0)
+        payload = buffers[view["buffer"]][start:start + view["byteLength"]]
+        if len(payload) != view["byteLength"] or view.get("extensions"):
+            raise ValueError("Invalid or extension-specific bufferView; refusing lossy rewrite")
+        views.append(payload)
+    # Embed local external images, retaining their exact bytes and MIME type.
+    for img in doc.get("images", []):
+        if "uri" in img:
+            uri = img.pop("uri")
+            data = _local_resource(uri, path.parent)
+            with Image.open(io.BytesIO(data)) as im:
+                mime = Image.MIME.get(im.format)
+            if not mime:
+                raise ValueError(f"Unsupported image format: {uri}")
+            img["mimeType"] = mime
+            img["bufferView"] = len(views)
+            views.append(data)
+            doc["bufferViews"].append({"buffer": 0, "byteLength": len(data)})
+    return doc, views
+
+
+def _write_gltf_document(path: Path, doc: dict, views: list[bytes]) -> None:
+    blob = bytearray()
+    for view, payload in zip(doc["bufferViews"], views):
+        blob.extend(b"\0" * (-len(blob) % 4))
+        view.update(buffer=0, byteOffset=len(blob), byteLength=len(payload))
+        blob.extend(payload)
+    doc["buffers"] = [{"byteLength": len(blob)}]
+    blob.extend(b"\0" * (-len(blob) % 4))
+    js = json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    js += b" " * (-len(js) % 4)
+    path.write_bytes(struct.pack("<4sII", b"glTF", 2, 12 + 8 + len(js) + 8 + len(blob))
+                     + struct.pack("<I4s", len(js), b"JSON") + js
+                     + struct.pack("<I4s", len(blob), b"BIN\0") + blob)
+
+
+def _optimize_preserving_materials(input_path: Path, output_dir: Path, cache_size: int,
+                                   max_tex_size: int, use_external_tools: bool) -> dict:
+    doc, views = _load_gltf_document(input_path)
+    accessors = doc.setdefault("accessors", [])
+    primitives = [p for m in doc.get("meshes", []) for p in m.get("primitives", [])]
+    if not primitives:
+        raise ValueError(f"No meshes found in {input_path}")
+    use_counts = collections.Counter()
+    for p in primitives:
+        use_counts.update(p.get("attributes", {}).values())
+        if "indices" in p:
+            use_counts.update([p["indices"]])
+        for target in p.get("targets", []):
+            use_counts.update(target.values())
+    for skin in doc.get("skins", []):
+        if "inverseBindMatrices" in skin:
+            use_counts.update([skin["inverseBindMatrices"]])
+    for anim in doc.get("animations", []):
+        for sampler in anim.get("samplers", []):
+            use_counts.update([sampler["input"], sampler["output"]])
+    view_count = collections.Counter(a["bufferView"] for a in accessors if "bufferView" in a)
+    for a in accessors:
+        for sub in a.get("sparse", {}).values():
+            if isinstance(sub, dict) and "bufferView" in sub:
+                view_count.update([sub["bufferView"]])
+    view_count.update(img["bufferView"] for img in doc.get("images", []) if "bufferView" in img)
+
+    def read_accessor(idx):
+        acc = accessors[idx]
+        if "sparse" in acc or "bufferView" not in acc or acc["type"] not in _COMPONENTS:
+            raise ValueError("Sparse or unsupported accessor")
+        dtype = np.dtype(_COMPONENT[acc["componentType"]])
+        n = _COMPONENTS[acc["type"]]
+        view = doc["bufferViews"][acc["bufferView"]]
+        stride = view.get("byteStride", n * dtype.itemsize)
+        return np.ndarray((acc["count"], n), dtype=dtype, buffer=views[acc["bufferView"]],
+                          offset=acc.get("byteOffset", 0), strides=(stride, dtype.itemsize)).copy()
+
+    def write_accessor(idx, array, vertex):
+        old = accessors[idx]
+        acc = dict(old)
+        raw = np.ascontiguousarray(array)
+        step = raw.dtype.itemsize * raw.shape[1]
+        stride = align_up(step, 4) if vertex else step
+        if stride != step:
+            packed = np.zeros((len(raw), stride), dtype=np.uint8)
+            packed[:, :step] = raw.view(np.uint8).reshape(len(raw), step)
+            payload = packed.tobytes()
+        else:
+            payload = raw.tobytes()
+        view_idx = old["bufferView"]
+        view = {"buffer": 0, "byteLength": len(payload), "target": 34962 if vertex else 34963}
+        if vertex and stride != step:
+            view["byteStride"] = stride
+        # Update independent storage in place. Shared/interleaved storage
+        # receives a fresh accessor, so other primitives/animations stay valid.
+        if use_counts[idx] == 1 and view_count[view_idx] == 1:
+            views[view_idx] = payload
+            doc["bufferViews"][view_idx] = view
+        else:
+            view_idx = len(views)
+            views.append(payload)
+            doc["bufferViews"].append(view)
+            idx = len(accessors)
+            accessors.append(acc)
+        acc.update(bufferView=view_idx, byteOffset=0, count=len(raw))
+        if "min" in acc:
+            acc["min"] = raw.min(axis=0).tolist()
+        if "max" in acc:
+            acc["max"] = raw.max(axis=0).tolist()
+        accessors[idx] = acc
+        return idx
+
+    totals = dict(vertices_before=0, vertices_after=0, triangles_before=0, triangles_after=0)
+    moves = []
+    skipped = []
+    misses0 = misses1 = used0 = used1 = measured_tris = 0
+    for number, p in enumerate(primitives):
+        attrs = p.get("attributes", {})
+        if "POSITION" not in attrs:
+            skipped.append({"primitive": number, "reason": "missing POSITION"})
+            continue
+        nv = accessors[attrs["POSITION"]]["count"]
+        ni = accessors[p["indices"]]["count"] if "indices" in p else nv
+        nt = ni // 3 if p.get("mode", 4) == 4 else 0
+        totals["vertices_before"] += nv
+        totals["triangles_before"] += nt
+        totals["triangles_after"] += nt
+        mat = doc.get("materials", [])[p["material"]] if "material" in p else {}
+        reason = None
+        if p.get("mode", 4) != 4 or "indices" not in p or p.get("targets"):
+            reason = "non-indexed/non-triangle or morph target (preserved)"
+        elif mat.get("alphaMode") == "BLEND":
+            reason = "alpha-blended triangle order is significant (preserved)"
+        if reason:
+            totals["vertices_after"] += nv
+            skipped.append({"primitive": number, "reason": reason})
+            continue
+        try:
+            arrays = {name: read_accessor(idx) for name, idx in attrs.items()}
+            old_index = read_accessor(p["indices"])
+            faces0 = old_index.astype(np.int64).reshape(-1, 3)
+            if any(len(a) != nv for a in arrays.values()) or not len(faces0) or np.any(faces0 < 0) or np.any(faces0 >= nv):
+                raise ValueError("invalid primitive attribute or index bounds")
+            if len({*attrs.values(), p["indices"]}) != len(attrs) + 1:
+                raise ValueError("aliased vertex accessors")
+        except (ValueError, KeyError, IndexError, TypeError) as exc:
+            totals["vertices_after"] += nv
+            skipped.append({"primitive": number, "reason": str(exc)})
+            continue
+        # Exact attribute-wise dedup, including TANGENT, COLOR, JOINTS,
+        # WEIGHTS and every UV set. No tolerance welding or triangle removal.
+        keys = np.ascontiguousarray(np.hstack([np.ascontiguousarray(a).view(np.uint8).reshape(nv, -1) for a in arrays.values()]))
+        _, kept, inv = np.unique(keys.view(np.dtype((np.void, keys.shape[1]))).ravel(), return_index=True, return_inverse=True)
+        faces = inv[faces0]
+        # Forsyth assumes nondegenerate triangle topology; protect an input
+        # with degenerate faces or one newly welded to a degenerate face.
+        if np.any((faces[:,0] == faces[:,1]) | (faces[:,1] == faces[:,2]) | (faces[:,2] == faces[:,0])):
+            totals["vertices_after"] += nv
+            skipped.append({"primitive": number, "reason": "degenerate faces (preserved)"})
+            continue
+        optimized = forsyth_optimize(faces, len(kept))
+        # Never make the configured cache metric worse.
+        if compute_acmr(optimized, cache_size)[2] > compute_acmr(faces0, cache_size)[2]:
+            optimized = faces
+        flat = optimized.ravel()
+        _, order_pos = np.unique(flat, return_index=True)
+        order = flat[np.sort(order_pos)]
+        remap = np.full(len(kept), -1, dtype=np.int64)
+        remap[order] = np.arange(len(order))
+        out_faces = remap[optimized]
+        vertex_rows = kept[order]
+        for name, idx in list(attrs.items()):
+            attrs[name] = write_accessor(idx, arrays[name][vertex_rows], True)
+        p["indices"] = write_accessor(p["indices"], out_faces.astype(old_index.dtype).reshape(-1, 1), False)
+        misses0 += compute_acmr(faces0, cache_size)[2]
+        misses1 += compute_acmr(out_faces, cache_size)[2]
+        used0 += len(np.unique(faces0))
+        used1 += len(vertex_rows)
+        measured_tris += len(faces0)
+        totals["vertices_after"] += len(vertex_rows)
+        moves.append(number)
+
+    images = []
+    for image_id, img in enumerate(doc.get("images", [])):
+        vi = img["bufferView"]
+        with Image.open(io.BytesIO(views[vi])) as im:
+            before = im.size
+            after = before
+            if max(before) > max_tex_size:
+                factor = max_tex_size / max(before)
+                after = tuple(max(1, round(d * factor)) for d in before)
+                # Preserve color/data channels; don't mix maps or replace
+                # scalar factors. Only explicitly size-limited images change.
+                scaled = im.convert("RGBA") if im.mode == "P" else im
+                scaled = scaled.resize(after, Image.Resampling.LANCZOS)
+                stream = io.BytesIO()
+                scaled.save(stream, format="PNG")
+                payload = stream.getvalue()
+                if view_count[vi] > 1:
+                    vi = len(views)
+                    views.append(payload)
+                    doc["bufferViews"].append({"buffer": 0, "byteLength": len(payload)})
+                    img["bufferView"] = vi
+                else:
+                    views[vi] = payload
+                img["mimeType"] = "image/png"
+            images.append({"image": image_id, "before": list(before), "after": list(after), "resized": before != after})
+    output = output_dir / "optimized.glb"
+    _write_gltf_document(output, doc, views)
+    a0 = misses0 / max(1, measured_tris)
+    a1 = misses1 / max(1, measured_tris)
+    manifest = dict(input_path=str(input_path), output_glb=str(output), cache_size=cache_size,
+                    acmr_before=round(a0,4), acmr_after=round(a1,4),
+                    acmr_improvement_pct=round(100*(a0-a1)/a0,2) if a0 else 0,
+                    atvr_before=round(misses0/max(1,used0),4), atvr_after=round(misses1/max(1,used1),4),
+                    vertex_fetch_monotonic=not skipped, **totals,
+                    draw_calls_before=len(primitives), draw_calls_after=len(primitives),
+                    bytes_before=input_path.stat().st_size, bytes_after=output.stat().st_size,
+                    atlas={"merged":False}, material_preservation={"mode":"direct_gltf", "materials":len(doc.get("materials", [])),
+                    "textures":len(doc.get("textures", [])), "images":images},
+                    optimized_primitives=len(moves), skipped_primitives=skipped, measured_triangles=measured_tris)
+    ext = _maybe_run_external_tools(output, None, output_dir, use_external_tools)
+    manifest["external_tools"] = ext
+    (output_dir / "opt_manifest.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
+    return manifest
+
+
+def _validate_diffuse_merge(input_path: Path) -> dict:
+    """Only merge equivalent opaque diffuse materials; otherwise refuse."""
+    doc, _ = _load_gltf_document(input_path)
+    if doc.get("skins") or doc.get("animations") or doc.get("extensionsUsed") or doc.get("samplers"):
+        raise ValueError("Diffuse atlas merge cannot preserve skins, animation, extensions or custom samplers. Omit --merge-materials.")
+    if any(set(p.get("attributes", {})) - {"POSITION", "NORMAL", "TEXCOORD_0"} or p.get("targets") or p.get("mode",4)!=4
+           for m in doc.get("meshes",[]) for p in m.get("primitives",[])):
+        raise ValueError("Diffuse atlas merge cannot preserve extra attributes or morph targets. Omit --merge-materials.")
+    common = None
+    for mat in doc.get("materials", []):
+        pbr = mat.get("pbrMetallicRoughness", {})
+        tex = pbr.get("baseColorTexture", {})
+        if (set(mat) - {"name", "pbrMetallicRoughness", "doubleSided", "alphaMode", "extras"} or
+            set(pbr) - {"baseColorTexture","baseColorFactor","metallicFactor","roughnessFactor"} or
+            set(tex) - {"index"} or mat.get("alphaMode","OPAQUE") != "OPAQUE"):
+            raise ValueError("Diffuse atlas merge would discard material channels or render settings. Omit --merge-materials.")
+        settings = dict(metallicFactor=pbr.get("metallicFactor",1.0), roughnessFactor=pbr.get("roughnessFactor",1.0),
+                        doubleSided=mat.get("doubleSided",False))
+        if list(pbr.get("baseColorFactor",[1,1,1,1])) != [1,1,1,1] or not tex or (common is not None and common != settings):
+            raise ValueError("Diffuse atlas merge requires equivalent opaque textured materials. Omit --merge-materials.")
+        common = settings
+    if not common or any("material" not in p for m in doc.get("meshes",[]) for p in m.get("primitives",[])):
+        raise ValueError("Diffuse atlas merge requires explicit equivalent materials. Omit --merge-materials.")
+    return common
+
+
 def optimize_glb(
     input_path: Path,
     output_dir: Path,
@@ -748,11 +1060,19 @@ def optimize_glb(
 ) -> Dict[str, Any]:
     """Run the full 3D glTF/GLB optimization pipeline and write outputs + manifest."""
     output_dir.mkdir(parents=True, exist_ok=True)
+    if max_tex_size < 1:
+        raise ValueError("max_tex_size must be positive")
+    if not merge_materials:
+        return _optimize_preserving_materials(input_path, output_dir, cache_size, max_tex_size, use_external_tools)
+    merge_settings = _validate_diffuse_merge(input_path)
     bytes_before = input_path.stat().st_size
 
     submeshes = extract_submeshes_from_glb(input_path)
     if not submeshes:
         raise ValueError(f"No triangle meshes found in {input_path}")
+    if any(np.any(sm.uvs < -1e-6) or np.any(sm.uvs > 1.0 + 1e-6) for sm in submeshes):
+        raise ValueError("Diffuse atlas merge cannot preserve repeating UVs. Omit --merge-materials.")
+
 
     draw_calls_before = len(submeshes)
     verts_before = sum(len(sm.vertices) for sm in submeshes)
@@ -829,8 +1149,7 @@ def optimize_glb(
             name="merged_atlas_material",
             baseColorTexture=atlas_img,
             baseColorFactor=[1.0, 1.0, 1.0, 1.0],
-            metallicFactor=0.0,
-            roughnessFactor=0.85,
+            **merge_settings,
         )
         visual = trimesh.visual.TextureVisuals(uv=merged_uv, material=material)
         merged_mesh = trimesh.Trimesh(
@@ -842,46 +1161,6 @@ def optimize_glb(
         )
         out_scene.add_geometry(merged_mesh, node_name="optimized_merged_mesh", geom_name="optimized_merged_mesh")
         draw_calls_after = 1
-    else:
-        # Optimize each submesh independently (preserving separate materials)
-        for idx, sm in enumerate(submeshes):
-            v, f, n, uv = deduplicate_vertices(sm.vertices, sm.faces, sm.normals, sm.uvs)
-            f = forsyth_optimize(f, len(v))
-            f, v, n, uv, is_mono = optimize_vertex_fetch(f, v, n, uv)
-            all_monotonic = all_monotonic and is_mono
-
-            _, _, misses = compute_acmr(f, cache_size=cache_size)
-            total_misses_after += misses
-            total_used_verts_after += len(np.unique(f))
-            verts_after += len(v)
-            tris_after += len(f)
-
-            # Enforce 4x4 block-aligned POT resize if texture exceeds max_tex_size
-            tex = sm.texture
-            if tex.width > max_tex_size or tex.height > max_tex_size or (tex.width % 4 != 0) or (tex.height % 4 != 0):
-                tw = min(max_tex_size, next_power_of_two(tex.width))
-                th = min(max_tex_size, next_power_of_two(tex.height))
-                tex = tex.resize((tw, th), Image.Resampling.LANCZOS)
-
-            material = trimesh.visual.material.PBRMaterial(
-                name=f"mat_{idx}",
-                baseColorTexture=tex,
-                baseColorFactor=[1.0, 1.0, 1.0, 1.0],
-                metallicFactor=0.0,
-                roughnessFactor=0.85,
-            )
-            visual = trimesh.visual.TextureVisuals(uv=uv, material=material)
-            opt_mesh = trimesh.Trimesh(
-                vertices=v,
-                faces=f,
-                vertex_normals=n,
-                visual=visual,
-                process=False,
-            )
-            node_label = sm.name or f"submesh_{idx}"
-            out_scene.add_geometry(opt_mesh, node_name=node_label, geom_name=node_label)
-        draw_calls_after = len(submeshes)
-
     acmr_after = total_misses_after / float(max(1, tris_after))
     atvr_after = total_misses_after / float(max(1, total_used_verts_after))
     acmr_improvement_pct = (
@@ -1131,6 +1410,47 @@ def run_self_test() -> int:
         assert atlas["is_4x4_aligned"] is True, f"Atlas not 4x4 aligned: {atlas['width']}x{atlas['height']}"
         assert atlas["tiles_packed"] == 3, f"Expected 3 packed tiles, got {atlas['tiles_packed']}"
 
+        # Non-merging optimization must preserve the complete glTF
+        # material and image relationships, not synthesize a diffuse PBR
+        # material. Include non-default factors, samplers, texture infos,
+        # tangent attributes, alpha mode and an occlusion channel.
+        pbr_source = tmp_dir / "pbr_material_channels.glb"
+        doc, views = _load_gltf_document(input_glb)
+        m = doc["materials"][0]
+        t = dict(m["pbrMetallicRoughness"]["baseColorTexture"])
+        m["pbrMetallicRoughness"].update(baseColorFactor=[.8,.6,.4,.7],
+            metallicFactor=.65, roughnessFactor=.25, metallicRoughnessTexture=dict(t))
+        m.update(emissiveFactor=[.4,.2,.1], emissiveTexture=dict(t),
+                 normalTexture={**t, "scale": .65}, occlusionTexture={**t, "strength": .3},
+                 alphaMode="MASK", alphaCutoff=.4, doubleSided=True)
+        doc["samplers"] = [{"wrapS":33071,"wrapT":33071}]
+        doc["textures"][t["index"]]["sampler"] = 0
+        prim = doc["meshes"][0]["primitives"][0]
+        n = doc["accessors"][prim["attributes"]["POSITION"]]["count"]
+        tangent = np.tile(np.array([1,0,0,1],dtype="<f4"),(n,1))
+        tangent[:,3] = np.where(np.arange(n)%2==0,1,-1)
+        view_id = len(views)
+        views.append(tangent.tobytes())
+        doc["bufferViews"].append({"buffer":0,"byteLength":tangent.nbytes,"target":34962})
+        prim["attributes"]["TANGENT"] = len(doc["accessors"])
+        doc["accessors"].append({"bufferView":view_id,"componentType":5126,"count":n,"type":"VEC4"})
+        _write_gltf_document(pbr_source, doc, views)
+        safe = optimize_glb(pbr_source, tmp_dir/"safe", max_tex_size=1024, use_external_tools=False)
+        a,av = _load_gltf_document(pbr_source)
+        b,bv = _load_gltf_document(Path(safe["output_glb"]))
+        assert all(a[k] == b[k] for k in ("materials","textures","samplers")), "PBR material semantics changed"
+        for x,y in zip(a["images"],b["images"]):
+            assert av[x["bufferView"]] == bv[y["bufferView"]], "Unresized texture payload changed"
+        assert "TANGENT" in b["meshes"][0]["primitives"][0]["attributes"]
+        assert safe["triangles_before"] == safe["triangles_after"] and safe["optimized_primitives"] == 3
+        assert safe["acmr_after"] <= safe["acmr_before"]
+        try:
+            optimize_glb(pbr_source, tmp_dir/"unsafe_merge", merge_materials=True, use_external_tools=False)
+        except ValueError as exc:
+            assert "Omit --merge-materials" in str(exc)
+        else:
+            raise AssertionError("PBR diffuse atlas merge should have been rejected")
+
         manifest["reloaded_glb_verified"] = True
         manifest["reloaded_acmr_16"] = round(reloaded_acmr, 4)
 
@@ -1153,7 +1473,7 @@ def build_parser() -> argparse.ArgumentParser:
     opt_p.add_argument("input", type=Path, help="Path to input .glb or .gltf file")
     opt_p.add_argument("--output-dir", type=Path, required=True, help="Directory for optimized.glb & opt_manifest.json")
     opt_p.add_argument("--cache-size", type=int, default=16, help="Hardware FIFO cache size for ACMR evaluation (default: 16)")
-    opt_p.add_argument("--max-tex-size", type=int, default=1024, help="Maximum POT texture/atlas dimension (default: 1024)")
+    opt_p.add_argument("--max-tex-size", type=int, default=1024, help="Maximum image/atlas dimension; default path preserves source aspect and all channels (default: 1024)")
     opt_p.add_argument("--merge-materials", action="store_true", help="Pack multi-material diffuse textures into 1 POT atlas (1 draw call)")
     opt_p.add_argument("--gutter-px", type=int, default=4, help="4x4-aligned gutter padding around each atlas tile in pixels (default: 4)")
     opt_p.add_argument("--pure-python", action="store_true", help="Skip optional external gltfpack/toktx delegation even if installed")
