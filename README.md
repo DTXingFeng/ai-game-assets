@@ -12,6 +12,10 @@ Local ComfyUI / Cloud API (comfyui-cloud-bridge)  ──▶  Master Orchestrator
                                                                          └──── auto-route & repair ────┘
 ```
 
+## Evidence & Real-Asset Validation
+
+The 28 built-in self-tests verify implementation contracts, not production quality on unseen inputs. See the [skill evidence register](docs/validation/skill-evidence.md) for source gaps, applicability and acceptance coverage, and [reproducible real-asset cases](docs/validation/real-asset-cases.md) for measured results, licensed fixture hashes, engine checks and unresolved defects.
+
 ## Visual Showcase
 
 ### 1. Seamless Terrain Quilting & 16-Tile Dual-Grid Auto-Tiling (`seamless-terrain-tileset`)

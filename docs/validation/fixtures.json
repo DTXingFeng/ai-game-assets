@@ -1,0 +1,95 @@
+{
+  "schema": 1,
+  "assets": [
+    {
+      "path": "lantern.glb",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Lantern/glTF-Binary/Lantern.glb",
+      "sha256": "a79458c4b02d695187a952f23a63b8bf278e7bc3d316a3c2a314f2d6974181f1",
+      "size": 9564264,
+      "license": "CC0-1.0",
+      "credit": "Microsoft (2017); Frank Galligan (2018)",
+      "license_source": "https://github.com/KhronosGroup/glTF-Sample-Assets/blob/main/Models/Lantern/README.md"
+    },
+    {
+      "path": "brick.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/brick_wall_001/brick_wall_001_diffuse_1k.png",
+      "sha256": "903f042853052b3b4dcbf9a511d688b77983f5af641a3effbb2e130d159daed0",
+      "size": 1782607,
+      "license": "CC0-1.0",
+      "credit": "Poly Haven",
+      "license_source": "https://polyhaven.com/a/brick_wall_001 | https://polyhaven.com/about-contact"
+    },
+    {
+      "path": "brick_displacement.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/brick_wall_001/brick_wall_001_displacement_1k.png",
+      "sha256": "52cb4288e90fafc2e3e17cf2a5699391e946b397c12ba68c0ea48ed47e3166af",
+      "size": 1874946,
+      "license": "CC0-1.0",
+      "credit": "Poly Haven",
+      "license_source": "https://polyhaven.com/a/brick_wall_001 | https://polyhaven.com/about-contact"
+    },
+    {
+      "path": "sky_ldr.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/extra/Tonemapped%20JPG/kloofendal_43d_clear_puresky.jpg",
+      "sha256": "56e855ee178284a83923de8cbf6c1b71d25d0b51810ced72873b44c9c7db77cc",
+      "size": 17733930,
+      "license": "CC0-1.0",
+      "credit": "Poly Haven",
+      "license_source": "https://polyhaven.com/a/kloofendal_43d_clear_puresky | https://polyhaven.com/about-contact"
+    },
+    {
+      "path": "kenney/enemyFlyingAlt_1.png",
+      "url": "https://raw.githubusercontent.com/godotengine/godot-demo-projects/master/2d/dodge_the_creeps/art/enemyFlyingAlt_1.png",
+      "sha256": "62da7d43b4a75a5ecc16e8d4e6c8e7c0d64492d06bfc1aac1b56529ca6215c2b",
+      "size": 1968,
+      "license": "CC0-1.0",
+      "credit": "Kenney, Abstract Platformer (2016)",
+      "license_source": "https://github.com/godotengine/godot-demo-projects/blob/master/2d/dodge_the_creeps/README.md"
+    },
+    {
+      "path": "kenney/enemyFlyingAlt_2.png",
+      "url": "https://raw.githubusercontent.com/godotengine/godot-demo-projects/master/2d/dodge_the_creeps/art/enemyFlyingAlt_2.png",
+      "sha256": "bb754c99971c8f8c52002483ce9e5353a7c04807c4591cf6c70df01136af920a",
+      "size": 2006,
+      "license": "CC0-1.0",
+      "credit": "Kenney, Abstract Platformer (2016)",
+      "license_source": "https://github.com/godotengine/godot-demo-projects/blob/master/2d/dodge_the_creeps/README.md"
+    },
+    {
+      "path": "kenney/enemySwimming_1.png",
+      "url": "https://raw.githubusercontent.com/godotengine/godot-demo-projects/master/2d/dodge_the_creeps/art/enemySwimming_1.png",
+      "sha256": "93edec676cc46dbe13dfffded00f93c8129e36ffc17d33f4f4e44bab9f0c7e30",
+      "size": 1981,
+      "license": "CC0-1.0",
+      "credit": "Kenney, Abstract Platformer (2016)",
+      "license_source": "https://github.com/godotengine/godot-demo-projects/blob/master/2d/dodge_the_creeps/README.md"
+    },
+    {
+      "path": "kenney/enemySwimming_2.png",
+      "url": "https://raw.githubusercontent.com/godotengine/godot-demo-projects/master/2d/dodge_the_creeps/art/enemySwimming_2.png",
+      "sha256": "fb84a191fa45e53432422cd1922a01561f167994c29675ca5c2c4243ee1c1c87",
+      "size": 1994,
+      "license": "CC0-1.0",
+      "credit": "Kenney, Abstract Platformer (2016)",
+      "license_source": "https://github.com/godotengine/godot-demo-projects/blob/master/2d/dodge_the_creeps/README.md"
+    },
+    {
+      "path": "kenney/playerGrey_walk1.png",
+      "url": "https://raw.githubusercontent.com/godotengine/godot-demo-projects/master/2d/dodge_the_creeps/art/playerGrey_walk1.png",
+      "sha256": "57d14c3d2faf19a53e1e65b1922f5a71d9feae1acb99def6bc1f82a1bfcf2f54",
+      "size": 2717,
+      "license": "CC0-1.0",
+      "credit": "Kenney, Abstract Platformer (2016)",
+      "license_source": "https://github.com/godotengine/godot-demo-projects/blob/master/2d/dodge_the_creeps/README.md"
+    },
+    {
+      "path": "kenney/playerGrey_walk2.png",
+      "url": "https://raw.githubusercontent.com/godotengine/godot-demo-projects/master/2d/dodge_the_creeps/art/playerGrey_walk2.png",
+      "sha256": "245f2ae01ca6a0704874f1c9274ff4e2b6696c29f3f89b7b79030b1d94128d3d",
+      "size": 2961,
+      "license": "CC0-1.0",
+      "credit": "Kenney, Abstract Platformer (2016)",
+      "license_source": "https://github.com/godotengine/godot-demo-projects/blob/master/2d/dodge_the_creeps/README.md"
+    }
+  ]
+}
