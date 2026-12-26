@@ -5,6 +5,9 @@ description: Agent-native upstream image and animation generation bridge replaci
 
 # comfyui-cloud-bridge
 
+For localized character variants, preserve a common master and separately declare generation context and actual edit support. Pass candidates to [character-variant-consistency](../character-variant-consistency/SKILL.md) for strict protected-pixel A/B verification and local patch composition; do not accept a newly generated full image merely because it looks similar.
+
+
 Thin, zero-hardcoding upstream generation bridge that replaces built-in image generation/editing steps (e.g., Nano Banana) with **local ComfyUI** or **optional cloud generation APIs**. The script layer handles only discovery, graph inspection, media/mask upload, execution, and file download, while the playbook below guides the agent on **which workflow pattern to choose for each image/animation asset type** without locking into fixed model filenames or node IDs.
 
 ## When to Use

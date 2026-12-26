@@ -10,7 +10,7 @@ The purpose of this repository is to make agents **better at delivering engine-r
 4. Use an approximate CPU fallback only when its assumptions hold and higher-quality input is unavailable. Identify the approximation in the result. Validate in the target engine; a successful CLI call is not a visual-quality certification.
 5. Keep legacy interfaces working, but don't take historical defaults as mandatory design rules.
 
-## Current registry (28 skills)
+## Current registry (29 skills)
 
 **Core**: reusable, deterministic operations/verification. **Conditional**: retain for a particular asset type or interoperability; prefer native capabilities if equivalent. **Hybrid**: preserve deterministic outputs and isolate approximate semantic inference as a fallback. No scripts or existing interfaces are being deleted.
 
@@ -19,6 +19,7 @@ The purpose of this repository is to make agents **better at delivering engine-r
 | ai-3d-mesh-pipeline | Core | Preserve topology, material, seam and pivot checks; avoid destructive assumptions. |
 | ai-pixel-art-fixer | Core | Recover a known/recoverable pixel lattice and verify it; not general art conversion. |
 | ai-spritesheet-stabilizer | Core | Batch alignment, intentional-motion preservation and engine export. |
+| character-variant-consistency | Core | Same-canvas variant comparison, explicit edit support, strict shared-pixel preservation and local color diagnostics. |
 | comfyui-cloud-bridge | Conditional | Retain graph/API execution; don't replace a working native tool or prescribe model names. |
 | game-2d-parallax-pipeline | Conditional | Retain alpha-aware horizontal seam processing; use engine-native scrolling setup when sufficient. |
 | game-2d-rig-part-cutter | Hybrid | Prefer layers/masks/pivots or semantic segmentation; retain joint-cap and export; silhouette fallback only. |

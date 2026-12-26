@@ -4,7 +4,7 @@
 
 Raw AI-generated assets (images, 3D meshes, SFX, BGM, TTS) almost always break in real game engines: mixels, broken 1px outlines, jittery sprite sheets, visible tile seams, baked lighting in albedo maps, floating 3D mesh debris, UV-seam tearing, concave collider lag, dead-air audio latency, and inconsistent cross-asset color grading.
 
-This repository packages **28 pure-Python, self-tested skills** (`28/28 self-test PASS`, zero GPU / zero Blender required for downstream processing, plus an agent-native upstream bridge for local ComfyUI & cloud APIs) following one autonomous closed-loop contract:
+This repository packages **29 pure-Python, self-tested skills** (`29/29 self-test PASS`, zero GPU / zero Blender required for downstream processing, plus an agent-native upstream bridge for local ComfyUI & cloud APIs) following one autonomous closed-loop contract:
 
 ```text
 Local ComfyUI / Cloud API (comfyui-cloud-bridge)  ──▶  Master Orchestrator  ──▶  Deterministic Pipelines  ──▶  Automated QA Gate  ──▶  Engine Export
@@ -18,7 +18,7 @@ Start with the [skill management policy](docs/skill-management.md). Prefer nativ
 
 ## Evidence & Real-Asset Validation
 
-The 28 built-in self-tests verify implementation contracts, not production quality on unseen inputs. See the [skill evidence register](docs/validation/skill-evidence.md) for source gaps, applicability and acceptance coverage, and [reproducible real-asset cases](docs/validation/real-asset-cases.md) for measured results, licensed fixture hashes, engine checks and unresolved defects.
+The 29 built-in self-tests verify implementation contracts, not production quality on unseen inputs. See the [skill evidence register](docs/validation/skill-evidence.md) for source gaps, applicability and acceptance coverage, and [reproducible real-asset cases](docs/validation/real-asset-cases.md) for measured results, licensed fixture hashes, engine checks and unresolved defects.
 
 ## Visual Showcase
 
@@ -42,7 +42,7 @@ Border-BFS green-screen chroma key (preserving interior green armor/cloaks) + in
 
 ![World, Terrain, HDRI & Level Showcase](docs/showcase/04_world_terrain_hdri_level.png)
 
-## Skill Catalog (28 Skills)
+## Skill Catalog (29 Skills)
 
 ### Upstream Generation Bridge, Master Orchestration & Autonomous QA Gate
 | Skill | What It Solves | Engine Outputs |
@@ -51,6 +51,7 @@ Border-BFS green-screen chroma key (preserving interior green armor/cloaks) + in
 | [`game-asset-pipeline-orchestrator`](skills/game-asset-pipeline-orchestrator/SKILL.md) | Auto-classifies single files or mixed directories across 11 asset profiles, chains sibling skill pipelines, and runs automated QA gating | Unified `pipeline_report.json` + `pipeline_summary.md` + all engine artifacts |
 | [`game-balance-simulator`](skills/game-balance-simulator/SKILL.md) | Queueing Theory steady-state (`rho = lambda / mu`), optional configurable upgrade/pacing heuristics & 600-run Monte Carlo build simulator; metrics-only mode (`P90/P10`, strategy differentiation) | `balance_report.json`, `balance_summary.md`, optional `balance_dashboard.png` |
 | [`game-asset-qa-gate`](skills/game-asset-qa-gate/SKILL.md) | Cross-domain quantitative validation across 2D, pixel art, seamless tiles, normals, 3D GLB/OBJ meshes & WAV audio against Godot/Unity/Unreal/glTF specs | Structured `PASS/WARN/FAIL` JSON with exact `recommended_skill` & `repair_command` |
+| [`character-variant-consistency`](skills/character-variant-consistency/SKILL.md) | Same-canvas character-differential A/B blink test, explicit edit mask, exact visible-pixel lock, CIEDE2000 diagnostics, localized patch composition | Verified PNG variants, JSON, protected-leak overlay and lossless blink APNG |
 
 ### 2D Sprites, Rigging, Scenes & Atlases
 | Skill | What It Solves | Engine Outputs |
@@ -101,7 +102,7 @@ Border-BFS green-screen chroma key (preserving interior green armor/cloaks) + in
 ```bash
 pip install -r requirements.txt
 
-# Verify all 28 skills in one command
+# Verify all 29 skills in one command
 python3 scripts/run_all_self_tests.py
 
 # Run the master orchestrator on any raw asset or mixed directory

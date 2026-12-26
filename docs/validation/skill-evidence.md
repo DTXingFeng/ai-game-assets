@@ -56,3 +56,5 @@ Record a row per distinct technique, not just a generic source list:
 See [real-asset validation cases](real-asset-cases.md) for reproducible inputs, commands and measured results.
 
 **Follow-up (same day):** See [3D regression results](mesh-fix-regression.md) for the hole-filling rollback and dependency, multipart QA policy and PBR optimizer fidelity fixes. Original failed observations above are intentionally retained.
+
+**Character variant follow-up:** The 29th skill, [character-variant-consistency](../../skills/character-variant-consistency/SKILL.md), adds strict independent-mask reference/differential testing, local color diagnostics, opt-in patch composition and pre/post evidence. See [variant consistency regression](variant-consistency.md) for original technical references, applicability, CC0 fixture checks, private simulated-art tests and limits. The earlier 28-row matrix remains the historical review.

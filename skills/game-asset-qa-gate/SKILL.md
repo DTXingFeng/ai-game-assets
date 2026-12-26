@@ -5,6 +5,9 @@ description: Cross-domain automated QA gate and self-healing validator for AI-ge
 
 # Game Asset QA Gate (`game-asset-qa-gate`)
 
+For same-canvas character expression/differential A/B flicker checks, use the dedicated [character-variant-consistency](../character-variant-consistency/SKILL.md) skill. It requires an independent reference and allowed-edit mask; single-image QA cannot establish this relationship.
+
+
 The keystone verification gate for autonomous AI game asset pipelines. Run this skill after generating or processing any 2D, 3D, or Audio game asset—or across an entire asset folder—to verify engine-ready quantitative standards and receive structured `PASS / WARN / FAIL` JSON reports with exact `recommended_skill` and `repair_command` hints for automatic self-healing retries.
 
 ## Grounded Engine & Specification Standards
