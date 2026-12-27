@@ -5,6 +5,8 @@ description: Convert AI-generated 2D side-scroller backgrounds and environment l
 
 # 2D Horizontal Seamless Parallax Environment Pipeline
 
+For measured in-scene transform, placement and layer-local lighting checks, use [game-2d-scene-qa](../game-2d-scene-qa/SKILL.md). Seam preparation alone cannot verify camera motion.
+
 Turn raw AI-generated side-scroller backgrounds (sky, distant mountains, midground forests, foreground foliage) into **horizontally seamless**, **atmospherically graded**, engine-ready 2D parallax layers for **Godot 4 (`Parallax2D`)** and **Unity 2D**.
 
 ## Core Technical Principles

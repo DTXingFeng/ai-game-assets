@@ -5,6 +5,8 @@ description: Clean, standardize, and decimate raw AI-generated 3D meshes (Tripo,
 
 # AI 3D Mesh Post-Processing & Game-Ready Standardization
 
+For upstream parametric hard-surface generation with an explicitly installed external CSG tool, see [game-hard-surface-csg](../game-hard-surface-csg/SKILL.md). Do not replace valid native models.
+
 Transform raw, messy AI-generated 3D meshes from **Tripo, Meshy, Hunyuan3D, or Rodin** into deterministic, game-ready assets for **Godot 4, Unity, and Unreal Engine**.
 
 ## Why Raw AI 3D Meshes Break in Game Engines

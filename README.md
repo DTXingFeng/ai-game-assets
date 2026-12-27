@@ -4,7 +4,7 @@
 
 Raw AI-generated assets (images, 3D meshes, SFX, BGM, TTS) almost always break in real game engines: mixels, broken 1px outlines, jittery sprite sheets, visible tile seams, baked lighting in albedo maps, floating 3D mesh debris, UV-seam tearing, concave collider lag, dead-air audio latency, and inconsistent cross-asset color grading.
 
-This repository packages **29 pure-Python, self-tested skills** (`29/29 self-test PASS`, zero GPU / zero Blender required for downstream processing, plus an agent-native upstream bridge for local ComfyUI & cloud APIs) following one autonomous closed-loop contract:
+This repository packages **32 self-tested skills** (`33/33 script self-tests PASS`, zero GPU / zero Blender required for core downstream processing; optional installed external CSG CLI, plus an agent-native upstream bridge for local ComfyUI & cloud APIs) following one autonomous closed-loop contract:
 
 ```text
 Local ComfyUI / Cloud API (comfyui-cloud-bridge)  ──▶  Master Orchestrator  ──▶  Deterministic Pipelines  ──▶  Automated QA Gate  ──▶  Engine Export
@@ -18,7 +18,7 @@ Start with the [skill management policy](docs/skill-management.md). Prefer nativ
 
 ## Evidence & Real-Asset Validation
 
-The 29 built-in self-tests verify implementation contracts, not production quality on unseen inputs. See the [skill evidence register](docs/validation/skill-evidence.md) for source gaps, applicability and acceptance coverage, and [reproducible real-asset cases](docs/validation/real-asset-cases.md) for measured results, licensed fixture hashes, engine checks and unresolved defects.
+The 33 built-in script self-tests verify implementation contracts, not production quality on unseen inputs. See the [skill evidence register](docs/validation/skill-evidence.md) for source gaps, applicability and acceptance coverage, and [reproducible real-asset cases](docs/validation/real-asset-cases.md) for measured results, licensed fixture hashes, engine checks and unresolved defects. New: [scene placement, procedural VFX, external CSG and white-model motion guide evidence](docs/validation/douyin-distillation-2026-12-27.md).
 
 ## Visual Showcase
 
@@ -42,7 +42,7 @@ Border-BFS green-screen chroma key (preserving interior green armor/cloaks) + in
 
 ![World, Terrain, HDRI & Level Showcase](docs/showcase/04_world_terrain_hdri_level.png)
 
-## Skill Catalog (29 Skills)
+## Skill Catalog (32 Skills)
 
 ### Upstream Generation Bridge, Master Orchestration & Autonomous QA Gate
 | Skill | What It Solves | Engine Outputs |
@@ -60,6 +60,8 @@ Border-BFS green-screen chroma key (preserving interior green armor/cloaks) + in
 | [`ai-pixel-art-fixer`](skills/ai-pixel-art-fixer/SKILL.md) | Full-res border-BFS bg removal, FFT phase locking, perceptual OKLab foreground K-Means++ palette lock, contrast-protected highlight-preserving denoise (`keep_contrast`), optional 1px dark outline & safe margin | Native 1×1 PNG, OKLab-locked badge/sprite palette, optional dark outline |
 | [`ai-spritesheet-stabilizer`](skills/ai-spritesheet-stabilizer/SKILL.md) | Sheet slicing, border-BFS chroma-key (preserves green armor/cloaks), integer-pixel foot baseline locking | Stabilized PNG atlas, preview GIF, Godot 4 `SpriteFrames` `.tres`, Unity/Phaser JSON |
 | [`game-2d-rig-part-cutter`](skills/game-2d-rig-part-cutter/SKILL.md) | Automatic anatomical silhouette cutting (with cape-safe shoulder clamping) + circular joint-cap overlap padding (zero seam gaps at ±45° rotation) | Trimmed part PNGs, Spine `skeleton.json`, Godot 4 `Skeleton2D`/`Bone2D` `.tscn` |
+| [`game-2d-scene-qa`](skills/game-2d-scene-qa/SKILL.md) | Independent contact anchors and visual support, actual layer transform and subpixel parallax checks, registered layer-local pixel rigidity | Scene-level evidence JSON (not a GPU render) |
+| [`game-motion-reference-pipeline`](skills/game-motion-reference-pipeline/SKILL.md) | Explicit skeletal pose and contact checks, fixed orthographic neutral proxy guide, exact loop boundary | Raster guide sequence, contact sheet, motion JSON |
 | [`game-2d-parallax-pipeline`](skills/game-2d-parallax-pipeline/SKILL.md) | 1D horizontal Efros-Freeman DP seam carving (preserves horizon & alpha) + Beer-Lambert atmospheric depth grading | Seamless parallax strips, Godot 4 `Parallax2D` `.tscn`, Unity JSON |
 | [`game-texture-atlas-packer`](skills/game-texture-atlas-packer/SKILL.md) | MaxRects BSSF bin packing, transparent trim with pivot preservation, 1–2px edge extrusion, POT sizing | POT `atlas.png`, TexturePacker JSON Hash, Godot 4 `AtlasTexture` `.tres`, Unity JSON |
 | [`sprite-normal-map-gen`](skills/sprite-normal-map-gen/SKILL.md) | Alpha-padded exact EDT quarter-circle bevel + luminance micro-detail tangent-space normal/height/specular maps with per-frame sheet isolation | 2D Normal, Height & Specular PNGs for Godot `CanvasTexture` / Unity URP 2D |
@@ -74,6 +76,7 @@ Border-BFS green-screen chroma key (preserving interior green armor/cloaks) + in
 ### 3D Meshes, Auto-Rigging, GPU Optimization, Colliders, Terrain, HDRI & PBR
 | Skill | What It Solves | Engine Outputs |
 | :--- | :--- | :--- |
+| [`game-hard-surface-csg`](skills/game-hard-surface-csg/SKILL.md) | Optional installed Sculta CLI (separate GPL tool), strict boolean observations and independent per-part topology/material gate | Multipart GLB, neutral studio preview, JSON |
 | [`ai-3d-mesh-pipeline`](skills/ai-3d-mesh-pipeline/SKILL.md) | UV-seam-safe spatial debris pruning, non-manifold/normal repair, `+Y` up / `-Z` forward, metric scaling, bottom-center pivot grounding, QEM LOD0–LOD2 | Cleaned `.glb`/`.obj`, LOD0/LOD1/LOD2 chains, Unity `LODGroup` bundle |
 | [`game-3d-humanoid-autorig`](skills/game-3d-humanoid-autorig/SKILL.md) | Pure-Python 19-bone Mixamo/Godot/Unity humanoid auto-rigging, CPU fallback: Laplacian-diffused skinning weights (`sum==1.0`), exact `inverseBindMatrices`, procedural `Idle`/`Walk` clips | Spec-compliant skinned binary glTF 2.0 `.glb` + `rig_manifest.json` |
 | [`game-3d-gltf-optimizer`](skills/game-3d-gltf-optimizer/SKILL.md) | Attribute-preserving vertex deduplication, Tom Forsyth post-transform vertex cache optimization (ACMR `-48%` to `-76%`), monotonic vertex fetch, 4×4 POT multi-material atlas merging | Single-draw-call `optimized.glb`, KTX2-ready POT `atlas_albedo.png`, `opt_manifest.json` |
@@ -87,7 +90,7 @@ Border-BFS green-screen chroma key (preserving interior green armor/cloaks) + in
 | :--- | :--- | :--- |
 | [`game-ui-icon-pipeline`](skills/game-ui-icon-pipeline/SKILL.md) | Auto 9-slice margin detection + redundant center trimming; icon sheet slicing, border-BFS bg removal, optical visual-weight centering, EDT outline/shadow | Compact 9-slice PNG, Godot 4 `StyleBoxTexture` `.tres`, Unity `spriteBorder` JSON, normalized icon pack |
 | [`game-sdf-font-atlas`](skills/game-sdf-font-atlas/SKILL.md) | Oversampled dual-EDT Signed Distance Field font atlas with `.ttc` font-index & bilingual `ascii+cjk-game` support + MaxRects POT packing | `font_sdf.png`, AngelCode BMFont `.fnt`, JSON metrics (Godot / Unity TMP / Phaser) |
-| [`game-vfx-flipbook-pipeline`](skills/game-vfx-flipbook-pipeline/SKILL.md) | Black-background Unmult alpha extraction + RGB edge dilation (zero dark halos), SubUV centroid alignment & cosine loop crossfade, periodic 4-channel RGBA noise pack | Straight-alpha VFX PNG, looping SubUV sheet + Godot/Unity/Unreal JSON, RGBA shader noise pack |
+| [`game-vfx-flipbook-pipeline`](skills/game-vfx-flipbook-pipeline/SKILL.md) | Black-background Unmult alpha extraction + RGB edge dilation (zero dark halos), SubUV centroid alignment & cosine loop crossfade, periodic 4-channel RGBA noise pack; original fixed-tick burst/ring with separate color/light buffers | Straight-alpha VFX PNG, looping SubUV sheet + Godot/Unity/Unreal JSON, RGBA shader noise pack, seeded dual atlases |
 | [`game-color-lut-pipeline`](skills/game-color-lut-pipeline/SKILL.md) | Reinhard CIE Lab concept-art color transfer + 3-way lift/gamma/gain + ACES Narkowicz filmic curve baked into 3D LUTs for cross-asset art unification | Godot/Unreal `256×16` strip PNG, Unity `1024×32` strip & Adobe `.cube` 3D LUT |
 
 ### Audio, Adaptive Music & NPC Voice
@@ -102,7 +105,7 @@ Border-BFS green-screen chroma key (preserving interior green armor/cloaks) + in
 ```bash
 pip install -r requirements.txt
 
-# Verify all 29 skills in one command
+# Verify all 32 skills in one command
 python3 scripts/run_all_self_tests.py
 
 # Run the master orchestrator on any raw asset or mixed directory

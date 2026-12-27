@@ -10,7 +10,7 @@ The purpose of this repository is to make agents **better at delivering engine-r
 4. Use an approximate CPU fallback only when its assumptions hold and higher-quality input is unavailable. Identify the approximation in the result. Validate in the target engine; a successful CLI call is not a visual-quality certification.
 5. Keep legacy interfaces working, but don't take historical defaults as mandatory design rules.
 
-## Current registry (29 skills)
+## Current registry (32 skills)
 
 **Core**: reusable, deterministic operations/verification. **Conditional**: retain for a particular asset type or interoperability; prefer native capabilities if equivalent. **Hybrid**: preserve deterministic outputs and isolate approximate semantic inference as a fallback. No scripts or existing interfaces are being deleted.
 
@@ -22,6 +22,7 @@ The purpose of this repository is to make agents **better at delivering engine-r
 | character-variant-consistency | Core | Same-canvas variant comparison, explicit edit support, strict shared-pixel preservation and local color diagnostics. |
 | comfyui-cloud-bridge | Conditional | Retain graph/API execution; don't replace a working native tool or prescribe model names. |
 | game-2d-parallax-pipeline | Conditional | Retain alpha-aware horizontal seam processing; use engine-native scrolling setup when sufficient. |
+| game-2d-scene-qa | Core | Verify independently declared contact surfaces, measured layer transforms and layer-local lighting; do not replace engine screenshots. |
 | game-2d-rig-part-cutter | Hybrid | Prefer layers/masks/pivots or semantic segmentation; retain joint-cap and export; silhouette fallback only. |
 | game-3d-collider-pipeline | Core | Geometry fitting and collision checks; use native/specialist decomposition when better. |
 | game-3d-gltf-optimizer | Core | Preserve attributes and materials; evaluate real size and fidelity. |
@@ -34,12 +35,14 @@ The purpose of this repository is to make agents **better at delivering engine-r
 | game-audio-sfx-pipeline | Core | Repeatable audio processing/loop-boundary checks; preserve intentional silence and dynamics. |
 | game-balance-simulator | Conditional | Simulation measurements first; optional configurable legacy heuristics, never universal design gates. |
 | game-color-lut-pipeline | Conditional | Exact LUT conversion, application and previews; style direction belongs to artist/agent. |
+| game-hard-surface-csg | Conditional | External, separately licensed Sculta CLI for hard-surface generation; strict observation plus independent GLB export audit. |
 | game-hdri-skybox-pipeline | Hybrid | Keep wrap repair/projection/irradiance. LDR-to-HDR is a synthetic estimate, not recovered radiance. |
 | game-isometric-tile-pipeline | Conditional | Explicit projection/slicing and export; not general viewpoint inference. |
+| game-motion-reference-pipeline | Conditional | Author or extract motion from native tools; validate explicit contact/length/camera and generate neutral fixed-view reference. |
 | game-sdf-font-atlas | Conditional | Use engine-native font/MSDF first; offline fixed charset or interchange on demand. |
 | game-texture-atlas-packer | Core | Packing, extrusion, pivots and lossless reconstruction tests. |
 | game-ui-icon-pipeline | Conditional | Batch normalization and validated 9-slice margins; use native import for straightforward assets. |
-| game-vfx-flipbook-pipeline | Conditional | Deterministic alpha/loop/atlas processing with explicit blend model. |
+| game-vfx-flipbook-pipeline | Conditional | Deterministic alpha/loop/atlas processing and optional seeded color/light primitive generation with explicit blend model. |
 | game-voice-dialogue-pipeline | Hybrid | Mastering is deterministic; prefer speech-aware timing, DSP approximation for drafts. |
 | game-wfc-level-navmesh | Conditional | Seeded generation and connectivity checks; agent decides rules and actual engine validates traversal. |
 | pbr-material-extractor | Hybrid | Prefer authored/model PBR maps; keep packing and optional CPU estimates with relighting checks. |
@@ -60,3 +63,7 @@ Related technical references: [Godot native MSDF](https://docs.godotengine.org/e
 - Seeded CLI balance runs (60 requested, seed 7) produced identical Monte Carlo metrics in the new default metrics mode and legacy mode; metrics returned `NOT_EVALUATED` and null score rather than a design verdict. Legacy score was 76.7. The self-test additionally checks configurable gain and reversal thresholds.
 - Orchestrator `--native-first` deferred a synthetic PBR input with WARN, no primary output or artifacts. A synthetic audio-signal voice run kept mastering and QA and omitted mouth-cue estimation. This tests routing, not real speech alignment or specialist model quality.
 - No external inference, model downloads, dependency changes, or deletion of existing tools.
+
+## Distillation follow-up (2026-12-27)
+
+See [the four new production contracts](validation/douyin-distillation-2026-12-27.md); separate external Sculta dependency is optional, no vendored implementation or new mandatory Python dependencies. The VFX extension adds a separate self-test, so script count exceeds skill count.

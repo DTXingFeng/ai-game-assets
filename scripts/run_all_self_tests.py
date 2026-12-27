@@ -16,10 +16,10 @@ def main() -> int:
 
     passed = 0
     failed = []
-    print(f"Running self-test across {len(scripts)} skills...\n")
+    print(f"Running {len(scripts)} script self-tests across {len({s.parent.parent.name for s in scripts})} skills...\n")
 
     for script in scripts:
-        skill_name = script.parent.parent.name
+        skill_name = f"{script.parent.parent.name}/{script.stem}"
         t0 = time.perf_counter()
         proc = subprocess.run(
             [sys.executable, str(script), "self-test"],

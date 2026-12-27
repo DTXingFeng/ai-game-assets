@@ -84,3 +84,17 @@ python3 scripts/vfx_pipeline.py self-test
 - Unity Docs — Texture Sheet Animation Module: https://docs.unity3d.com/6000.1/Documentation/Manual/PartSysTexSheetAnimModule.html
 - GitHub — `tuxalin/procedural-tileable-shaders` (Periodic Perlin fBM, Worley/Voronoi, Curl/Domain Warp): https://github.com/tuxalin/procedural-tileable-shaders
 - GitHub — `Bubblebird-Studio/NoiseGenerator` (Seamless 2D/3D Perlin & Voronoi): https://github.com/Bubblebird-Studio/NoiseGenerator
+
+## Optional deterministic VFX creation (no image-model input)
+
+For simple particles and expanding pulses, the original CPU helper generates a seeded effect directly instead of requiring a black-background clip. It exports two registered atlases: straight RGBA color with frame-local invisible edge bleed, plus separate additive RGB light intensity (black means zero emission, import as linear data). Render the color in normal/alpha blend and the light in an explicitly additive pass at exactly the same pivot and frame index. Do not treat the RGB light atlas as an ordinary opaque sprite and do not Unmult an already transparent color atlas.
+
+```bash
+python scripts/procedural_vfx.py generate spark-burst my_burst --size 128 --fps 24 --seconds 1 --seed 42 --color "#71dcff"
+python scripts/procedural_vfx.py generate pulse-ring my_ring --size 128 --fps 30 --seconds 1
+python scripts/procedural_vfx.py self-test
+```
+
+- Fixed 120 Hz discrete particle timeline, output FPS must divide 120. Shared tick frames are byte-identical across FPS choices. Seed and timing are in the manifest.
+- These two primitives are finite one-shots, not general art generation. Terminal empty frame is included as a boundary check, not an extra animation interval. No clipping allowed; choose a suitable canvas/timing. Light atlas is SDR intensity, not calibrated HDR. Use nearest filtering for pixel art, pad appropriately for mipmapping, and preview target blend modes in-engine.
+- For richer authored effects, prefer maintained external generators, e.g. [PixelFX](https://github.com/patch-gg/pixelfx) (MIT code/effects with exceptions in its NOTICE, including its gallery font). The independent implementation above distills fixed-tick reproducibility and dual color/light buffers, not the library or its assets. [Douyin demonstration](https://www.douyin.com/video/7716491720828947750).

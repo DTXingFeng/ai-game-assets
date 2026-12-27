@@ -5,6 +5,8 @@ description: Cross-domain automated QA gate and self-healing validator for AI-ge
 
 # Game Asset QA Gate (`game-asset-qa-gate`)
 
+Scene-level visible contact and measured camera/layer transforms belong to [game-2d-scene-qa](../game-2d-scene-qa/SKILL.md). Per-asset validity does not certify placement.
+
 For same-canvas character expression/differential A/B flicker checks, use the dedicated [character-variant-consistency](../character-variant-consistency/SKILL.md) skill. It requires an independent reference and allowed-edit mask; single-image QA cannot establish this relationship.
 
 

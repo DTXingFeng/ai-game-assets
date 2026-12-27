@@ -5,6 +5,8 @@ description: Slice, remove backgrounds, stabilize foot-anchor jitter, normalize 
 
 # AI Sprite Sheet Stabilizer
 
+For a fixed-view guide from explicit skeletal poses before style generation, use [game-motion-reference-pipeline](../game-motion-reference-pipeline/SKILL.md). A stabilized baseline alone does not prove contact or natural motion.
+
 Turn messy, jittering AI-generated 2D character sprite sheets (uneven spacing, floating baselines, inconsistent character heights, noisy green/solid backgrounds) into rock-solid, engine-ready animation sheets with matching preview GIFs, Godot 4 `.tres` (`SpriteFrames`), and Unity/Phaser JSON atlases.
 
 Based on production techniques from SpriteForge (`dev.to/woojinlim530`), `camenduru/TostAI-Sprite-Sheet-Studio`, and `alydperri/spritesheet-animation-tool`.

@@ -1,0 +1,10 @@
+# Original game prop: a compact mechanical signal relay with three mounting holes.
+units("m")
+frame = box(1.10,0.72,0.18,z0=0) | bevel(vertical,0.045,segs=3)
+  | cut(cyl(0.045,0.5),at=[(-0.38,-0.23,0.09),(0.38,-0.23,0.09),(0,0.23,0.09)])
+  | mat("painted_iron",color=(0.12,0.20,0.24),metallic=0.7,roughness=0.47)
+body = box(0.78,0.47,0.48,z0=0.18) | bevel(vertical,0.035,segs=3)
+  | mat("aged_copper",color=(0.58,0.29,0.12),metallic=0.62,roughness=0.42)
+cap = box(0.82,0.50,0.08,z0=0.66) | bevel(vertical,0.02,segs=2)
+  | mat("blue_steel",color=(0.20,0.41,0.47),metallic=0.75,roughness=0.38)
+lens = cyl(0.16,0.12,segs=24,z0=0.74) | mat("lantern_glass",color=(0.30,0.92,0.75),metallic=0.1,roughness=0.25)
