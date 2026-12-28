@@ -300,6 +300,97 @@ def stabilize_spritesheet(
     return sheet, aligned_frames, meta
 
 
+def register_spritesheet(
+    img: Image.Image,
+    grid: tuple[int, int],
+    landmarks: list[dict],
+    cell_size: tuple[int, int] | None = None,
+    padding: int = 4,
+    out_cols: int | None = None,
+) -> tuple[Image.Image, list[Image.Image], dict]:
+    """Translate each already transparent frame using independent integer landmarks.
+
+    Coordinates are pixel-edge units in the source cell (not tight crop).
+    The target is the shared cell center plus the authored per-frame offset.
+    RGBA of every nonzero-alpha pixel is copied without resampling.
+    """
+    def pair(value, label):
+        if (not isinstance(value, (list, tuple)) or len(value) != 2
+                or any(type(v) is not int for v in value)):
+            raise ValueError(f"{label} must contain two integers.")
+        return tuple(value)
+
+    cols, rows = pair(grid, "grid")
+    if min(cols, rows) < 1 or img.width % cols or img.height % rows:
+        raise ValueError("Registration requires a positive grid with equal-sized source cells.")
+    if type(padding) is not int or padding < 0:
+        raise ValueError("padding must be a non-negative integer.")
+    if out_cols is not None and (type(out_cols) is not int or out_cols < 1):
+        raise ValueError("out_cols must be a positive integer.")
+    if not isinstance(landmarks, list) or len(landmarks) != cols * rows:
+        raise ValueError("Exactly one ordered landmark record is required per cell.")
+
+    raw = _slice_uniform_grid(np.array(img.convert("RGBA")), cols, rows)
+    parts = []
+    need_x = need_y = 0
+    for i, (frame, rec) in enumerate(zip(raw, landmarks)):
+        if not isinstance(rec, dict) or type(rec.get("index")) is not int or rec["index"] != i:
+            raise ValueError(f"Landmark record {i}: index missing or out of order.")
+        ax, ay = pair(rec.get("source_anchor"), "source_anchor")
+        dx, dy = pair(rec.get("offset", [0, 0]), "offset")
+        h, w = frame.shape[:2]
+        if not (0 <= ax <= w and 0 <= ay <= h):
+            raise ValueError(f"Frame {i}: anchor outside source cell.")
+        # Alpha=1 is still visible; do not use a threshold of 16 for cropping.
+        bb = _tight_bbox(frame, alpha_thresh=1)
+        if not bb:
+            raise ValueError(f"Frame {i}: empty source cell; fix the grid or source.")
+        x0, y0, x1, y1 = bb
+        lx, ly = dx - ax + x0, dy - ay + y0
+        rx, ry = lx + x1 - x0, ly + y1 - y0
+        need_x = max(need_x, abs(lx), abs(rx), abs(dx))
+        need_y = max(need_y, abs(ly), abs(ry), abs(dy))
+        parts.append((frame[y0:y1, x0:x1].copy(), (lx, ly),
+                      (ax, ay), (dx, dy), bb))
+
+    # An even cell gives exact integer center in Godot's centered sprite.
+    min_w, min_h = 2 * (need_x + padding), 2 * (need_y + padding)
+    if cell_size is None:
+        cw, ch = max(2, min_w), max(2, min_h)
+    else:
+        cw, ch = pair(cell_size, "cell_size")
+        if cw % 2 or ch % 2 or cw < max(2, min_w) or ch < max(2, min_h):
+            raise ValueError(f"Cell must be even and at least {max(2,min_w)}x{max(2,min_h)}; no scaling or clipping.")
+    cx, cy = cw // 2, ch // 2
+    n = len(parts)
+    out_cols = min(out_cols or cols, n)
+    out_rows = (n + out_cols - 1) // out_cols
+    sheet = Image.new("RGBA", (cw * out_cols, ch * out_rows))
+    frames, records = [], []
+    for i, (crop, (lx, ly), (ax, ay), (dx, dy), bb) in enumerate(parts):
+        x, y = cx + lx, cy + ly
+        h, w = crop.shape[:2]
+        canvas = np.zeros((ch, cw, 4), dtype=np.uint8)
+        canvas[y:y+h, x:x+w] = crop
+        fr = Image.fromarray(canvas)
+        frames.append(fr)
+        r, c = divmod(i, out_cols)
+        sheet.paste(fr, (c*cw, r*ch))
+        records.append({
+            "index": i, "x": c*cw, "y": r*ch, "w": cw, "h": ch,
+            "pivot": [0.5, 0.5], "source_anchor": [ax, ay],
+            "offset": [dx, dy], "target_anchor": [cx+dx, cy+dy],
+            "translation": [cx+dx-ax, cy+dy-ay],
+            "source_visible_bbox": list(bb),
+        })
+    return sheet, frames, {
+        "frame_count": n, "columns": out_cols, "rows": out_rows,
+        "cell_size": [cw, ch], "sheet_size": list(sheet.size),
+        "anchor": "landmarks", "origin": [cx, cy], "scale": 1.0,
+        "frames": records,
+    }
+
+
 def write_godot_tres(tres_path: str, sheet_png_name: str, meta: dict, anim_name: str = "default", fps: float = 8.0) -> None:
     """Export a native Godot 4 SpriteFrames .tres resource referencing sheet_png_name."""
     lines = [
@@ -429,6 +520,61 @@ def self_test() -> None:
             assert bounds[0][3] - bounds[1][3] == expected_lift
             assert info["frames"][0]["pivot"][1] == info["baseline_y"] / info["cell_size"][1]
 
+    # Independent torso reference: silhouette width and extremities change,
+    # while intended body offset is explicitly authored. Preserve faint alpha.
+    raw = np.zeros((48, 128, 4), dtype=np.uint8)
+    raw[12:30, 20:32] = [30, 90, 190, 255]
+    raw[12:30, 64+16:64+28] = [30, 90, 190, 255]
+    raw[15:18, 32:52] = [200, 50, 70, 255]
+    raw[30:41, 64+20:64+24] = [200, 50, 70, 255]
+    raw[10, 19] = [1, 2, 3, 1]
+    landmarks = [
+        {"index": 0, "source_anchor": [26, 21], "offset": [0, 0]},
+        {"index": 1, "source_anchor": [22, 21], "offset": [3, -7]},
+    ]
+    _, registered, evidence = register_spritesheet(Image.fromarray(raw), (2, 1), landmarks)
+    cx, cy = evidence["origin"]
+    for i, f in enumerate(registered):
+        expected = np.zeros_like(np.array(f))
+        src = raw[:, 64*i:64*(i+1)]
+        yy, xx = np.where(src[...,3] > 0)
+        ax, ay = landmarks[i]["source_anchor"]
+        dx, dy = landmarks[i]["offset"]
+        expected[yy+cy+dy-ay, xx+cx+dx-ax] = src[yy, xx]
+        actual = np.array(f)
+        assert np.array_equal(actual[...,3], expected[...,3])
+        assert np.array_equal(actual[expected[...,3]>0], expected[expected[...,3]>0])
+    # A spatially independent marker (torso color) checks intended motion.
+    centers = []
+    for f in registered:
+        arr = np.array(f)
+        yy, xx = np.where(np.all(arr == [30, 90, 190, 255], axis=2))
+        centers.append([float(xx.mean()), float(yy.mean())])
+    assert np.allclose(np.subtract(centers[1], centers[0]), [3, -7])
+    for bad in (landmarks[:1], landmarks[::-1],
+                [landmarks[0], {**landmarks[1], "source_anchor": [1.5, 21]}]):
+        try:
+            register_spritesheet(Image.fromarray(raw), (2, 1), bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Bad landmarks silently accepted")
+    for kwargs in ({"cell_size": (8, 8)}, {"cell_size": (101, 100)}, {"grid": (3, 1)}):
+        try:
+            register_spritesheet(Image.fromarray(raw), kwargs.pop("grid", (2, 1)), landmarks, **kwargs)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Unsafe cell or grid accepted")
+    empty = raw.copy()
+    empty[:, 64:] = 0
+    try:
+        register_spritesheet(Image.fromarray(empty), (2, 1), landmarks)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Empty cell silently dropped")
+
     with tempfile.TemporaryDirectory() as tmp:
         png_p = os.path.join(tmp, "walk_clean.png")
         gif_p = os.path.join(tmp, "walk.gif")
@@ -471,6 +617,20 @@ def main() -> None:
     p.add_argument("--anim-name", default="default")
     p.add_argument("--fps", type=float, default=8.0)
 
+    r = sub.add_parser("register", help="Losslessly align transparent grid frames to independently supplied landmarks")
+    r.add_argument("--input", required=True)
+    r.add_argument("--output", required=True)
+    r.add_argument("--grid", required=True)
+    r.add_argument("--landmarks", required=True, help="JSON list of source_anchor/offset records in grid order")
+    r.add_argument("--cell-size", default=None)
+    r.add_argument("--padding", type=int, default=4)
+    r.add_argument("--out-cols", type=int, default=None)
+    r.add_argument("--gif-out", default=None)
+    r.add_argument("--godot-tres", default=None)
+    r.add_argument("--json-out", required=True)
+    r.add_argument("--anim-name", default="default")
+    r.add_argument("--fps", type=float, default=8.0)
+
     sub.add_parser("self-test", help="Run built-in verification test")
 
     args = parser.parse_args()
@@ -479,20 +639,31 @@ def main() -> None:
         return
 
     img = Image.open(args.input)
-    sheet, frames, meta = stabilize_spritesheet(
-        img,
-        grid=_parse_pair(args.grid),
-        remove_bg=args.remove_bg,
-        bg_tolerance=args.bg_tolerance,
-        despill=not args.no_despill,
-        anchor=args.anchor,
-        baseline_ratio=args.baseline_ratio,
-        normalize_height=args.normalize_height,
-        cell_size=_parse_pair(args.cell_size),
-        padding=args.padding,
-        pixel_art=args.pixel_art,
-        out_cols=args.out_cols,
-    )
+    if args.cmd == "register":
+        if "A" not in img.getbands() and "transparency" not in img.info:
+            parser.error("register requires transparency; remove background separately and inspect it.")
+        with open(args.landmarks, encoding="utf-8") as f:
+            landmarks = json.load(f)
+        sheet, frames, meta = register_spritesheet(
+            img, _parse_pair(args.grid), landmarks,
+            cell_size=_parse_pair(args.cell_size), padding=args.padding,
+            out_cols=args.out_cols,
+        )
+    else:
+        sheet, frames, meta = stabilize_spritesheet(
+            img,
+            grid=_parse_pair(args.grid),
+            remove_bg=args.remove_bg,
+            bg_tolerance=args.bg_tolerance,
+            despill=not args.no_despill,
+            anchor=args.anchor,
+            baseline_ratio=args.baseline_ratio,
+            normalize_height=args.normalize_height,
+            cell_size=_parse_pair(args.cell_size),
+            padding=args.padding,
+            pixel_art=args.pixel_art,
+            out_cols=args.out_cols,
+        )
     os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
     sheet.save(args.output)
 

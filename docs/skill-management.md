@@ -18,7 +18,7 @@ The purpose of this repository is to make agents **better at delivering engine-r
 |---|---|---|
 | ai-3d-mesh-pipeline | Core | Preserve topology, material, seam and pivot checks; avoid destructive assumptions. |
 | ai-pixel-art-fixer | Core | Recover a known/recoverable pixel lattice and verify it; not general art conversion. |
-| ai-spritesheet-stabilizer | Core | Batch alignment, intentional-motion preservation and engine export. |
+| ai-spritesheet-stabilizer | Core | Batch alignment, independently annotated lossless registration, intentional-motion preservation and engine export. |
 | character-variant-consistency | Core | Same-canvas variant comparison, explicit edit support, strict shared-pixel preservation and local color diagnostics. |
 | comfyui-cloud-bridge | Conditional | Retain graph/API execution; don't replace a working native tool or prescribe model names. |
 | game-2d-parallax-pipeline | Conditional | Retain alpha-aware horizontal seam processing; use engine-native scrolling setup when sufficient. |

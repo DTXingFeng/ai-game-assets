@@ -18,7 +18,7 @@ Start with the [skill management policy](docs/skill-management.md). Prefer nativ
 
 ## Evidence & Real-Asset Validation
 
-The 33 built-in script self-tests verify implementation contracts, not production quality on unseen inputs. See the [skill evidence register](docs/validation/skill-evidence.md) for source gaps, applicability and acceptance coverage, and [reproducible real-asset cases](docs/validation/real-asset-cases.md) for measured results, licensed fixture hashes, engine checks and unresolved defects. New: [scene placement, procedural VFX, external CSG and white-model motion guide evidence](docs/validation/douyin-distillation-2026-12-27.md).
+The 33 built-in script self-tests verify implementation contracts, not production quality on unseen inputs. See the [skill evidence register](docs/validation/skill-evidence.md) for source gaps, applicability and acceptance coverage, and [reproducible real-asset cases](docs/validation/real-asset-cases.md) for measured results, licensed fixture hashes, engine checks and unresolved defects. [Lossless motion registration evidence](docs/validation/landmark-registration-2026-12-28.md). [Scene placement, procedural VFX, external CSG and white-model motion guide evidence](docs/validation/douyin-distillation-2026-12-27.md).
 
 ## Visual Showcase
 
@@ -58,7 +58,7 @@ Border-BFS green-screen chroma key (preserving interior green armor/cloaks) + in
 | :--- | :--- | :--- |
 | [`seamless-terrain-tileset`](skills/seamless-terrain-tileset/SKILL.md) | Image Quilting DP seam carving, cross-seam inpainting masks & 16-tile Dual-Grid auto-tiling | Seamless PNG, 16-tile Dual-Grid sheet |
 | [`ai-pixel-art-fixer`](skills/ai-pixel-art-fixer/SKILL.md) | Full-res border-BFS bg removal, FFT phase locking, perceptual OKLab foreground K-Means++ palette lock, contrast-protected highlight-preserving denoise (`keep_contrast`), optional 1px dark outline & safe margin | Native 1×1 PNG, OKLab-locked badge/sprite palette, optional dark outline |
-| [`ai-spritesheet-stabilizer`](skills/ai-spritesheet-stabilizer/SKILL.md) | Sheet slicing, border-BFS chroma-key (preserves green armor/cloaks), integer-pixel foot baseline locking | Stabilized PNG atlas, preview GIF, Godot 4 `SpriteFrames` `.tres`, Unity/Phaser JSON |
+| [`ai-spritesheet-stabilizer`](skills/ai-spritesheet-stabilizer/SKILL.md) | Sheet slicing, border-BFS chroma-key (preserves green armor/cloaks), integer-pixel foot baseline locking; explicit lossless landmark registration with authored motion offsets | Stabilized PNG atlas, preview GIF, Godot 4 `SpriteFrames` `.tres`, Unity/Phaser JSON |
 | [`game-2d-rig-part-cutter`](skills/game-2d-rig-part-cutter/SKILL.md) | Automatic anatomical silhouette cutting (with cape-safe shoulder clamping) + circular joint-cap overlap padding (zero seam gaps at ±45° rotation) | Trimmed part PNGs, Spine `skeleton.json`, Godot 4 `Skeleton2D`/`Bone2D` `.tscn` |
 | [`game-2d-scene-qa`](skills/game-2d-scene-qa/SKILL.md) | Independent contact anchors and visual support, actual layer transform and subpixel parallax checks, registered layer-local pixel rigidity | Scene-level evidence JSON (not a GPU render) |
 | [`game-motion-reference-pipeline`](skills/game-motion-reference-pipeline/SKILL.md) | Explicit skeletal pose and contact checks, fixed orthographic neutral proxy guide, exact loop boundary | Raster guide sequence, contact sheet, motion JSON |

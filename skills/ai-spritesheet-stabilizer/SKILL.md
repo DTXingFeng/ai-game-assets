@@ -1,11 +1,13 @@
 ---
 name: ai-spritesheet-stabilizer
-description: Slice, remove backgrounds, stabilize foot-anchor jitter, normalize character scale, and repack messy AI-generated 2D sprite sheets into engine-ready PNG atlases, preview GIFs, Godot 4 SpriteFrames (.tres), and Unity/Phaser JSON metadata. Uses border-seeded BFS flood-fill chroma keying (preserving interior green armor/leaves), spill suppression, and integer-pixel bottom-center foot baseline locking. Use when the user wants to fix jittery AI sprite sheets, align character animation frames, lock foot baselines, remove green-screen backgrounds safely, or export Godot/Unity sprite sheets (AI序列帧对齐, 精灵表去抖动, 脚底锚点对齐, 绿幕抠图防穿帮, 动画序列帧切片, Godot SpriteFrames导出).
+description: Slice, remove backgrounds, stabilize foot-anchor jitter, normalize character scale, register independently annotated landmarks without resampling, and repack messy AI-generated 2D sprite sheets into engine-ready PNG atlases, preview GIFs, Godot 4 SpriteFrames (.tres), and Unity/Phaser JSON metadata. Uses border-seeded BFS flood-fill chroma keying (preserving interior green armor/leaves), spill suppression, and integer-pixel bottom-center foot baseline locking. Use when the user wants to fix jittery AI sprite sheets, align character animation frames, lock foot baselines, remove green-screen backgrounds safely, or export Godot/Unity sprite sheets (AI序列帧对齐, 精灵表去抖动, 脚底锚点对齐, 绿幕抠图防穿帮, 动画序列帧切片, Godot SpriteFrames导出).
 ---
 
 # AI Sprite Sheet Stabilizer
 
 For a fixed-view guide from explicit skeletal poses before style generation, use [game-motion-reference-pipeline](../game-motion-reference-pipeline/SKILL.md). A stabilized baseline alone does not prove contact or natural motion.
+
+**Prefer [lossless landmark registration](references/landmark-registration.md)** when a changing pose alters the silhouette or when a real root/contact track is available. Bounding-box centering and height normalization can introduce jitter and erase intended motion; use them only when those assumptions fit. The explicit registration mode preserves original RGBA and authored offsets. It needs transparent equal-grid cells and an independently marked anchor for each frame.
 
 Turn messy, jittering AI-generated 2D character sprite sheets (uneven spacing, floating baselines, inconsistent character heights, noisy green/solid backgrounds) into rock-solid, engine-ready animation sheets with matching preview GIFs, Godot 4 `.tres` (`SpriteFrames`), and Unity/Phaser JSON atlases.
 
@@ -47,7 +49,7 @@ python3 scripts/spritesheet_stabilizer.py stabilize \
 
 ### Step 2: Inspect the Animated GIF Preview
 
-Open `walk_preview.gif` (default `--fps 8`) to confirm zero horizontal drift, zero foot-level bouncing, and clean edges before importing into your game engine.
+Open `walk_preview.gif` (default `--fps 8`) to check that intended root movement, contact and clean edges are preserved before importing into your game engine.
 
 ### Step 3: Import into Godot 4 or Unity
 
