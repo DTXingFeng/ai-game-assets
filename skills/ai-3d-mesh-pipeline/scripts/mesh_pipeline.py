@@ -20,6 +20,7 @@ import collections
 import json
 import math
 import sys
+import struct
 import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -66,6 +67,140 @@ def load_as_trimesh(path: Path) -> trimesh.Trimesh:
             return meshes[0]
         return trimesh.util.concatenate(meshes)
     raise ValueError(f"Unsupported geometry type {type(loaded).__name__} in {path}")
+
+
+def read_gltf_document(path: Path) -> Dict[str, Any]:
+    """Read the JSON declarations without decoding mesh data or fetching image URIs."""
+    if path.suffix.lower() == ".gltf":
+        return json.loads(path.read_text(encoding="utf-8"))
+    with path.open("rb") as stream:
+        header = stream.read(12)
+        if len(header) != 12:
+            raise ValueError("Truncated GLB header")
+        magic, version, length = struct.unpack("<4sII", header)
+        if magic != b"glTF" or version != 2 or length != path.stat().st_size:
+            raise ValueError("Invalid glTF 2.0 GLB header")
+        chunk_header = stream.read(8)
+        if len(chunk_header) != 8:
+            raise ValueError("Missing GLB JSON chunk")
+        size, kind = struct.unpack("<II", chunk_header)
+        if kind != 0x4E4F534A or size > length - 20:
+            raise ValueError("Invalid GLB JSON chunk")
+        return json.loads(stream.read(size))
+
+
+def gltf_inventory(path: Path) -> Dict[str, Any]:
+    """Inventory declared primitives and their material bindings, not flattened loader visuals."""
+    doc = read_gltf_document(path)
+    materials = doc.get("materials", [])
+    textures = doc.get("textures", [])
+    images = doc.get("images", [])
+    meshes = doc.get("meshes", [])
+    nodes = doc.get("nodes", [])
+    accessors = doc.get("accessors", [])
+    warnings: List[str] = []
+    used_materials, used_textures, used_images = set(), set(), set()
+    uv_count = color_count = textured_count = primitive_count = morph_count = 0
+
+    def valid_index(index: Any, values: list) -> bool:
+        return type(index) is int and 0 <= index < len(values)
+
+    def texture_infos(obj: Dict[str, Any], prefix: str = ""):
+        # Core PBR slots and extension texture slots; extras are not bindings.
+        for key, value in obj.items():
+            if not isinstance(value, dict) or key == "extras":
+                continue
+            name = f"{prefix}.{key}" if prefix else key
+            if key.endswith("Texture") and "index" in value:
+                yield name, value
+            elif key in ("pbrMetallicRoughness", "extensions") or prefix.startswith("extensions"):
+                yield from texture_infos(value, name)
+
+    for mi, mesh in enumerate(meshes):
+        for pi, primitive in enumerate(mesh.get("primitives", [])):
+            primitive_count += 1
+            label = f"mesh[{mi}].primitive[{pi}]"
+            attrs = primitive.get("attributes", {})
+            uv_count += int(any(k.startswith("TEXCOORD_") for k in attrs))
+            color_count += int("COLOR_0" in attrs)
+            morph_count += int(bool(primitive.get("targets")))
+            index = primitive.get("material")
+            if index is None:
+                continue
+            if not valid_index(index, materials):
+                warnings.append(f"{label}: invalid material index")
+                continue
+            used_materials.add(index)
+            infos = list(texture_infos(materials[index]))
+            textured_count += int(bool(infos))
+            for slot, info in infos:
+                coord = info.get("extensions", {}).get("KHR_texture_transform", {}).get(
+                    "texCoord", info.get("texCoord", 0)
+                )
+                semantic = f"TEXCOORD_{coord}"
+                if semantic not in attrs or not valid_index(attrs[semantic], accessors):
+                    warnings.append(f"{label}: {slot} requires {semantic}")
+                tid = info["index"]
+                if not valid_index(tid, textures):
+                    warnings.append(f"{label}: {slot} invalid texture index")
+                    continue
+                used_textures.add(tid)
+                texture = textures[tid]
+                sources = [texture.get("source")]
+                sources.extend(v.get("source") for k, v in texture.get("extensions", {}).items()
+                               if isinstance(v, dict) and k in ("KHR_texture_basisu", "EXT_texture_webp", "MSFT_texture_dds"))
+                valid_sources = [v for v in sources if valid_index(v, images)]
+                if not valid_sources:
+                    warnings.append(f"{label}: {slot} has no valid image source")
+                used_images.update(valid_sources)
+
+    skin_count = len(doc.get("skins", []))
+    animation_count = len(doc.get("animations", []))
+    mesh_node_count = sum("mesh" in n for n in nodes)
+    risks = []
+    if len(meshes) > 1 or mesh_node_count > 1 or primitive_count > 1:
+        risks.append("scene_flattening_can_destroy_authored_parts_or_material_assignments")
+    if skin_count or any("skin" in n for n in nodes) or animation_count or morph_count:
+        risks.append("static_mesh_processing_can_destroy_skin_animation_or_morph_targets")
+    return {
+        "scope": "all_declared_mesh_primitives_not_scene_instances",
+        "mesh_count": len(meshes),
+        "node_count": len(nodes),
+        "mesh_node_count": mesh_node_count,
+        "primitive_count": primitive_count,
+        "material_count": len(materials),
+        "used_material_count": len(used_materials),
+        "texture_count": len(textures),
+        "used_texture_count": len(used_textures),
+        "image_count": len(images),
+        "used_image_count": len(used_images),
+        "uv_primitive_count": uv_count,
+        "vertex_color_primitive_count": color_count,
+        "textured_primitive_count": textured_count,
+        "skin_count": skin_count,
+        "animation_count": animation_count,
+        "morph_primitive_count": morph_count,
+        "binding_warnings": sorted(set(warnings)),
+        "static_processing_risks": risks,
+    }
+
+
+def inspect_file(path: Path, up_axis: str = "y", mesh: Optional[trimesh.Trimesh] = None) -> Dict[str, Any]:
+    """Report source-file appearance independently from geometry flattened for topology checks."""
+    if mesh is None:
+        mesh = load_as_trimesh(path)
+    report = inspect_mesh(mesh, up_axis=up_axis)
+    if path.suffix.lower() in (".gltf", ".glb"):
+        inventory = gltf_inventory(path)
+        report.update({
+            "has_uvs": inventory["uv_primitive_count"] > 0,
+            "has_vertex_colors": inventory["vertex_color_primitive_count"] > 0,
+            "has_textures": inventory["textured_primitive_count"] > 0,
+            "gltf_inventory": inventory,
+        })
+        report["game_readiness_issues"].extend(inventory["binding_warnings"])
+        report["game_readiness_issues"].extend(inventory["static_processing_risks"])
+    return report
 
 
 def export_mesh(mesh: trimesh.Trimesh, out_path: Path) -> Path:
@@ -255,7 +390,13 @@ def inspect_mesh(mesh: trimesh.Trimesh, up_axis: str = "y") -> Dict[str, Any]:
         and len(mesh.visual.uv) > 0
     )
     has_vertex_colors = visual_kind == "vertex"
-    has_textures = visual_kind == "texture"
+    material = getattr(mesh.visual, "material", None)
+    has_textures = bool(material is not None and any(
+        getattr(material, attr, None) is not None for attr in (
+            "image", "baseColorTexture", "metallicRoughnessTexture",
+            "normalTexture", "occlusionTexture", "emissiveTexture",
+        )
+    ))
 
     issues: List[str] = []
     if len(comps) > 1:
@@ -715,8 +856,7 @@ def generate_lods(
 
 
 def cmd_inspect(args: argparse.Namespace) -> int:
-    mesh = load_as_trimesh(Path(args.input))
-    report = inspect_mesh(mesh, up_axis=args.up_axis)
+    report = inspect_file(Path(args.input), up_axis=args.up_axis)
     report["input_file"] = str(Path(args.input).resolve())
     print(json.dumps(report, indent=2))
     return 0
@@ -747,7 +887,7 @@ def cmd_clean(args: argparse.Namespace) -> int:
     from_axis, up_axis, unit_scale = _resolve_preset(args)
 
     raw = load_as_trimesh(in_path)
-    before = inspect_mesh(raw, up_axis=up_axis)
+    before = inspect_file(in_path, up_axis=up_axis, mesh=raw)
 
     cleaned, log = clean_mesh(
         raw,
@@ -767,13 +907,18 @@ def cmd_clean(args: argparse.Namespace) -> int:
         target_faces=args.target_faces,
     )
     saved = export_mesh(cleaned, out_path)
-    after = inspect_mesh(cleaned, up_axis=up_axis)
+    after = inspect_file(saved, up_axis=up_axis)
 
     result = {
         "input_file": str(in_path),
         "output_file": str(saved),
         "pipeline_log": log,
-        "status": "WARN" if log["hole_fill_status"] in ("open_boundaries_remain", "unsafe_repair_rejected") else "PASS",
+        "status": "WARN" if (
+            log["hole_fill_status"] in ("open_boundaries_remain", "unsafe_repair_rejected")
+            or before.get("gltf_inventory", {}).get("static_processing_risks")
+            or after.get("gltf_inventory", {}).get("binding_warnings")
+            or any(before[k] and not after[k] for k in ("has_uvs", "has_vertex_colors", "has_textures"))
+        ) else "PASS",
         "before": before,
         "after": after,
     }
@@ -844,7 +989,7 @@ def cmd_batch(args: argparse.Namespace) -> int:
                 "input_faces": log["input_faces"],
                 "output_faces": log["output_faces"],
                 "hole_fill_status": log["hole_fill_status"],
-                "after": inspect_mesh(cleaned, up_axis=up_axis),
+                "after": inspect_file(out_file, up_axis=up_axis),
             }
             if ratios:
                 lod_dir = out_dir / f"{f.stem}_lods"
@@ -979,6 +1124,53 @@ def cmd_self_test(_args: argparse.Namespace) -> int:
         far.apply_translation([3, 0, 0])
         parts, _ = clean_mesh(trimesh.util.concatenate([main, bolt, far]), min_island_ratio=0.05)
         assert len(split_connected_components_scipy(parts)) == 2, "Attached detail lost or distant debris retained"
+
+        # Source declarations distinguish vertex color, texture and plain material.
+        color_box = trimesh.creation.box()
+        color_box.visual.vertex_colors = np.tile([255, 100, 40, 255], (len(color_box.vertices), 1))
+        color_path = tmp_dir / "vertex_colors.glb"
+        export_mesh(color_box, color_path)
+        color_report = inspect_file(color_path)
+        assert color_report["has_vertex_colors"] and not color_report["has_textures"]
+        plain = trimesh.creation.box()
+        plain.visual = trimesh.visual.TextureVisuals(
+            uv=np.zeros((len(plain.vertices), 2)),
+            material=trimesh.visual.material.PBRMaterial(baseColorFactor=[0.4, 0.5, 0.6, 1]),
+        )
+        plain_path = tmp_dir / "plain_material.glb"
+        export_mesh(plain, plain_path)
+        plain_report = inspect_file(plain_path)
+        assert plain_report["has_uvs"] and not plain_report["has_textures"]
+        # Declaration-only fixture: used texture, missing UV set, unused image,
+        # a second color-only primitive and authored animation/skin.
+        fixture = {
+            "asset": {"version": "2.0"},
+            "accessors": [{"type": "VEC3"}, {"type": "VEC3"}, {"type": "VEC2"}],
+            "images": [{"uri": "atlas.png"}, {"uri": "unused.png"}],
+            "textures": [{"source": 0}, {"source": 1}],
+            "materials": [
+                {"pbrMetallicRoughness": {"baseColorTexture": {
+                    "index": 0, "extensions": {"KHR_texture_transform": {"texCoord": 1}}}}},
+                {"extras": {"fakeTexture": {"index": 1}}},
+            ],
+            "meshes": [{"primitives": [
+                {"attributes": {"POSITION": 0, "COLOR_0": 1, "TEXCOORD_0": 2}, "material": 0},
+                {"attributes": {"POSITION": 0, "COLOR_0": 1}, "material": 1},
+            ]}],
+            "nodes": [{"mesh": 0, "skin": 0}],
+            "skins": [{}], "animations": [{}],
+        }
+        fixture_path = tmp_dir / "declarations.gltf"
+        fixture_path.write_text(json.dumps(fixture), encoding="utf-8")
+        inventory = gltf_inventory(fixture_path)
+        assert inventory["vertex_color_primitive_count"] == 2
+        assert inventory["textured_primitive_count"] == 1
+        assert inventory["used_texture_count"] == inventory["used_image_count"] == 1
+        assert inventory["binding_warnings"] == ["mesh[0].primitive[0]: pbrMetallicRoughness.baseColorTexture requires TEXCOORD_1"]
+        assert len(inventory["static_processing_risks"]) == 2
+        fixture["meshes"][0]["primitives"][0]["attributes"]["TEXCOORD_1"] = 2
+        fixture_path.write_text(json.dumps(fixture), encoding="utf-8")
+        assert not gltf_inventory(fixture_path)["binding_warnings"]
 
         # Assertions
         assert before["connected_components"] == 6, f"Expected 6 raw islands, got {before['connected_components']}"

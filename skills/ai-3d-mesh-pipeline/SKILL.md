@@ -39,6 +39,26 @@ python3 scripts/mesh_pipeline.py inspect raw_prop.glb --up-axis y
 
 Returns JSON with `vertices`, `faces`, `boundary_edges`, `non_manifold_edges`, `degenerate_faces`, `duplicate_faces`, `connected_components`, `is_watertight`, `is_winding_consistent`, `extents`, `height`, `pivot_offset_from_origin`, and `game_readiness_issues`.
 
+For GLB/glTF, `inspect` reads the original JSON declarations before relying on
+flattened mesh geometry for topology. `has_vertex_colors` (COLOR_0),
+`has_uvs`, and `has_textures` are independent: a solid-color material
+with UVs does not imply a texture. The `gltf_inventory` reports declared
+primitive, mesh/node, material, used texture/image, skin, animation and morph
+counts; `binding_warnings` identify invalid material/texture indices and
+missing required UV sets (including KHR_texture_transform).
+This is an inventory of all declared mesh primitives, not active-scene draw calls,
+proof of decoded image contents, or full Khronos validation.
+
+**Inspect first; do not blindly clean authored characters.** Multipart models,
+skin, animations and morph targets are flagged in
+`static_processing_risks`. The static cleanup/LOD pipeline flattens scene
+geometry and does not preserve rigging or authored scene hierarchy. Preserve
+original files; use rig-aware tooling instead where those features matter.
+Multiple separate hair, clothing or accessory shells may be intentional.
+A bottom-center bounding-box offset is only a diagnostic, not proof of an
+incorrect authored skeleton/root pivot. Inspect the exported file again after
+conversion; source and output appearance flags may differ.
+
 ### 2. Clean & Standardize a Mesh (`clean`)
 Runs the deterministic cleanup order: **axis conversion → vertex merge (preserving UV seams by default) → remove duplicate/degenerate faces → prune floating debris islands → fill small holes & fix outward normals → normalize metric scale → ground bottom-center pivot to `(0, 0, 0)` → optional QEM decimation → export**.
 
