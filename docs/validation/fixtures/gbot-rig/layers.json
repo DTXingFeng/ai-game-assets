@@ -1,0 +1,264 @@
+{
+  "canvas_size": [
+    345,
+    855
+  ],
+  "root_pivot": [
+    147,
+    571
+  ],
+  "parts": [
+    {
+      "name": "hip",
+      "parent": "root",
+      "origin": [
+        77,
+        531
+      ],
+      "pivot": [
+        147,
+        571
+      ],
+      "tip": [
+        147,
+        600
+      ],
+      "draw_order": 5,
+      "texture": "fixtures/gBot_hip.png"
+    },
+    {
+      "name": "leg_l",
+      "parent": "hip",
+      "origin": [
+        142,
+        562
+      ],
+      "pivot": [
+        202,
+        599
+      ],
+      "tip": [
+        183,
+        682
+      ],
+      "draw_order": 1,
+      "texture": "fixtures/gBot_leg_l.png"
+    },
+    {
+      "name": "shin_l",
+      "parent": "leg_l",
+      "origin": [
+        146,
+        650
+      ],
+      "pivot": [
+        183,
+        682
+      ],
+      "tip": [
+        171,
+        765
+      ],
+      "draw_order": 2,
+      "texture": "fixtures/gBot_shin_l.png"
+    },
+    {
+      "name": "foot_l",
+      "parent": "shin_l",
+      "origin": [
+        137,
+        750
+      ],
+      "pivot": [
+        171,
+        765
+      ],
+      "tip": [
+        255,
+        794
+      ],
+      "draw_order": 3,
+      "texture": "fixtures/gBot_foot_l.png"
+    },
+    {
+      "name": "leg_r",
+      "parent": "hip",
+      "origin": [
+        43,
+        572
+      ],
+      "pivot": [
+        104,
+        610
+      ],
+      "tip": [
+        81,
+        692
+      ],
+      "draw_order": 8,
+      "texture": "fixtures/gBot_leg_r.png"
+    },
+    {
+      "name": "shin_r",
+      "parent": "leg_r",
+      "origin": [
+        47,
+        660
+      ],
+      "pivot": [
+        81,
+        692
+      ],
+      "tip": [
+        81,
+        783
+      ],
+      "draw_order": 9,
+      "texture": "fixtures/gBot_shin_r.png"
+    },
+    {
+      "name": "foot_r",
+      "parent": "shin_r",
+      "origin": [
+        38,
+        766
+      ],
+      "pivot": [
+        81,
+        783
+      ],
+      "tip": [
+        155,
+        808
+      ],
+      "draw_order": 10,
+      "texture": "fixtures/gBot_foot_r.png"
+    },
+    {
+      "name": "body",
+      "parent": "hip",
+      "origin": [
+        67,
+        293
+      ],
+      "pivot": [
+        149,
+        530
+      ],
+      "tip": [
+        152,
+        371
+      ],
+      "draw_order": 6,
+      "texture": "fixtures/gBot_body.png"
+    },
+    {
+      "name": "arm_l",
+      "parent": "body",
+      "origin": [
+        190,
+        336
+      ],
+      "pivot": [
+        227,
+        388
+      ],
+      "tip": [
+        224,
+        501
+      ],
+      "draw_order": 0,
+      "texture": "fixtures/gBot_arm_l.png"
+    },
+    {
+      "name": "forearm_l",
+      "parent": "arm_l",
+      "origin": [
+        189,
+        476
+      ],
+      "pivot": [
+        224,
+        501
+      ],
+      "tip": [
+        244,
+        635
+      ],
+      "draw_order": 4,
+      "texture": "fixtures/gBot_forearm_l.png"
+    },
+    {
+      "name": "arm_r",
+      "parent": "body",
+      "origin": [
+        11,
+        329
+      ],
+      "pivot": [
+        91,
+        389
+      ],
+      "tip": [
+        39,
+        504
+      ],
+      "draw_order": 11,
+      "texture": "fixtures/gBot_arm_r.png"
+    },
+    {
+      "name": "forearm_r",
+      "parent": "arm_r",
+      "origin": [
+        0,
+        479
+      ],
+      "pivot": [
+        39,
+        504
+      ],
+      "tip": [
+        49,
+        648
+      ],
+      "draw_order": 12,
+      "texture": "fixtures/gBot_forearm_r.png"
+    },
+    {
+      "name": "head",
+      "parent": "body",
+      "origin": [
+        5,
+        0
+      ],
+      "pivot": [
+        153,
+        329
+      ],
+      "tip": [
+        167,
+        150
+      ],
+      "draw_order": 13,
+      "texture": "fixtures/gBot_head.png"
+    },
+    {
+      "name": "jaw",
+      "parent": "head",
+      "origin": [
+        15,
+        220
+      ],
+      "pivot": [
+        175,
+        264
+      ],
+      "tip": [
+        286,
+        270
+      ],
+      "draw_order": 14,
+      "texture": "fixtures/gBot_jaw.png"
+    }
+  ]
+}

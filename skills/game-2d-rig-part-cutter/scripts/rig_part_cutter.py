@@ -4,7 +4,8 @@
 Slices a transparent RGBA 2D character sprite into hierarchical skeletal parts
 (via automatic humanoid silhouette partitioning or a user-supplied JSON/mask spec),
 extends rounded circular joint-cap overlap at every joint pivot using nearest-interior
-RGB dilation so limb rotations up to +-45 deg show zero seam gaps, and exports:
+RGB dilation to reduce seam gaps; it can also package independent authored layers,
+audit explicitly declared socket probes, and export:
   - Trimmed RGBA part PNGs (<output_dir>/parts/<part>.png)
   - Spine-compatible JSON (<output_dir>/skeleton.json)
   - Godot 4 Skeleton2D / Bone2D / Sprite2D scene (<output_dir>/character_rig.tscn)
@@ -18,6 +19,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import sys
 import tempfile
 from dataclasses import dataclass, field
@@ -506,7 +508,7 @@ def extract_part_with_joint_cap(
     """Cut a part from RGBA sprite and extend a smooth circular joint-cap overlap at its pivot.
 
     Uses nearest-interior RGB dilation (Euclidean distance transform) so extended cap pixels
-    inherit clean interior limb colors with zero dark halo or seam gaps up to +-45 deg rotation.
+    inherit nearby interior limb colors to reduce seam gaps; actual pose acceptance is separate.
 
     Returns:
         cropped_rgba: (ch, cw, 4) uint8 array
@@ -888,6 +890,186 @@ def run_cut(
     return manifest
 
 
+def pack_layers(
+    spec_path: str, output_dir: str, res_prefix: str = "res://character_rig",
+    pixel_art: bool = False,
+) -> Dict[str, Any]:
+    """Export independent authored PNG layers without cutting, filling or flattening.
+
+    Coordinates are on a shared rest-pose pixel-edge canvas, +Y down. PNG
+    origins are integral; pivots/tips may use two decimal places. Transparent
+    RGB is preserved too. Distinct ordering is required to avoid engine ties.
+    """
+    path = Path(spec_path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+
+    def xy(value, label, integers=False):
+        if (not isinstance(value, list) or len(value) != 2
+                or any(type(v) not in (int, float) or not math.isfinite(v)
+                       or abs(v) > 1e6 for v in value)):
+            raise ValueError(f"{label} must be a finite coordinate pair.")
+        if integers and any(int(v) != v for v in value):
+            raise ValueError(f"{label} must be integral.")
+        if not integers and any(abs(round(v, 2)-v) > 1e-9 for v in value):
+            raise ValueError(f"{label} must use at most 2 decimal places.")
+        return tuple(int(v) if integers else float(v) for v in value)
+
+    canvas = xy(data.get("canvas_size"), "canvas_size", True)
+    if min(canvas) <= 0:
+        raise ValueError("canvas_size must be positive.")
+    root = xy(data.get("root_pivot"), "root_pivot")
+    inputs = data.get("parts")
+    if not isinstance(inputs, list) or not inputs:
+        raise ValueError("parts must be a nonempty array.")
+    by_name, node_names, orders = {}, set(), set()
+    for item in inputs:
+        name = item.get("name")
+        if (not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", name)
+                or name == "root" or name in by_name or to_pascal_case(name) in node_names):
+            raise ValueError(f"Invalid, duplicate or colliding part name: {name}")
+        node_names.add(to_pascal_case(name))
+        parent = item.get("parent", "root")
+        if not isinstance(parent, str):
+            raise ValueError("parent must be a name.")
+        if parent != "root" and to_pascal_case(name) == to_pascal_case(parent)+"Sprite":
+            raise ValueError(f"{name}: generated bone name collides with parent sprite.")
+        order = item.get("draw_order")
+        if type(order) is not int or not -4096 <= order <= 4096 or order in orders:
+            raise ValueError("draw_order must be a unique integer in [-4096,4096].")
+        orders.add(order)
+        ox, oy = xy(item.get("origin"), f"{name}.origin", True)
+        pivot = xy(item.get("pivot"), f"{name}.pivot")
+        tip = xy(item.get("tip"), f"{name}.tip")
+        if math.dist(pivot, tip) < 0.01:
+            raise ValueError(f"{name}: tip and pivot coincide.")
+        src = (path.parent / item["texture"]).resolve()
+        with Image.open(src) as im:
+            if im.format != "PNG" or im.mode != "RGBA":
+                raise ValueError(f"{name}: provide an RGBA PNG, not flattened RGB.")
+            pixels = np.asarray(im).copy()
+        h, w = pixels.shape[:2]
+        if not np.any(pixels[..., 3]):
+            raise ValueError(f"{name}: empty transparent layer.")
+        by_name[name] = (parent, order, (ox, oy), pivot, tip, pixels, src)
+    ordered, resolved = [], {"root"}
+    while len(ordered) < len(by_name):
+        ready = [n for n, v in by_name.items() if n not in resolved and v[0] in resolved]
+        if not ready:
+            raise ValueError("Cyclic or unknown parent reference.")
+        ordered.extend(ready)
+        resolved.update(ready)
+
+    out = Path(output_dir)
+    if any(out.resolve() == src.parent or (out/"parts"/f"{name}.png").resolve() == src
+           for name, (_, _, _, _, _, _, src) in by_name.items()):
+        raise ValueError("Choose a separate output directory to preserve source layers.")
+    (out/"parts").mkdir(parents=True, exist_ok=True)
+    exported = []
+    for name in ordered:
+        parent, order, (ox,oy), pivot, tip, pixels, _ = by_name[name]
+        h,w = pixels.shape[:2]
+        rel = f"parts/{name}.png"
+        dest = out/rel
+        Image.fromarray(pixels).save(dest)
+        exported.append(ExportedPart(name, parent, pivot, tip, order,
+            (ox,oy,ox+w,oy+h), w,h,(ox+w/2,oy+h/2),0.0,0,
+            int(np.sum(pixels[...,3]>16)),str(dest),rel))
+    spine_path, godot_path = out/"skeleton.json", out/"character_rig.tscn"
+    spine_path.write_text(json.dumps(build_spine_json(root,exported),indent=2),encoding="utf-8")
+    godot_path.write_text(build_godot_tscn(root,exported,res_prefix,pixel_art),encoding="utf-8")
+    manifest = {
+        "mode":"authored_layers", "image_size":list(canvas), "root_pivot":list(root),
+        "spine_json":str(spine_path),"godot_tscn":str(godot_path),
+        "parts":[{"name":p.name,"parent":p.parent,"pivot":list(p.pivot),"tip":list(p.tip),
+                  "draw_order":p.draw_order,"bbox":list(p.bbox),"size":[p.width,p.height],
+                  "joint_radius":0,"overlap_pixels_added":0,"opaque_pixels":p.opaque_pixels,"png":p.rel_png_path}
+                 for p in exported],
+    }
+    (out/"rig_manifest.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
+    return manifest
+
+
+def pose_transforms(manifest, angles):
+    """Map each part's rest-canvas coordinates into the posed canvas (+Y down)."""
+    parts = manifest["parts"]
+    names = {p["name"] for p in parts}
+    if not isinstance(angles, dict) or not set(angles) <= names:
+        raise ValueError("Unknown bone in pose angles.")
+    matrices = {"root":np.eye(3)}
+    for p in parts:
+        name = p["name"]
+        a = angles.get(name,0)
+        if type(a) not in (int,float) or not math.isfinite(a):
+            raise ValueError("Angles must be finite numbers in degrees.")
+        theta = math.radians(a)
+        c,s = math.cos(theta), math.sin(theta)
+        x,y = p["pivot"]
+        rot = np.array([[c,-s,0],[s,c,0],[0,0,1]],dtype=float)
+        rot[:2,2] = np.array([x,y])-rot[:2,:2]@np.array([x,y])
+        matrices[name] = matrices[p["parent"]]@rot
+    return matrices
+
+
+def audit_joints(manifest_path: str, poses_path: str) -> Dict[str,Any]:
+    """Sample explicitly required opaque socket disks. Not a geometry/visual certifier."""
+    path = Path(manifest_path)
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    contract = json.loads(Path(poses_path).read_text(encoding="utf-8"))
+    parts = {p["name"]:p for p in manifest["parts"]}
+    alphas={}
+    for name,p in parts.items():
+        png=(path.parent/p["png"]).resolve()
+        if not png.is_relative_to(path.parent.resolve()):
+            raise ValueError("Manifest PNG path escapes rig directory.")
+        with Image.open(png) as im:
+            a=np.asarray(im.convert("RGBA"))[...,3].astype(float)/255.0
+        if list(a.shape[::-1]) != p["size"]:
+            raise ValueError(f"{name}: PNG dimensions differ from manifest.")
+        alphas[name]=a
+    probes,poses = contract.get("joint_probes"),contract.get("poses")
+    if not isinstance(probes,list) or not probes or not isinstance(poses,list) or not poses:
+        raise ValueError("At least one authored probe and pose required.")
+    checks=[]
+    def sample(name,world,mats):
+        local=np.linalg.inv(mats[name])@world
+        bbox=parts[name]["bbox"]
+        return ndimage.map_coordinates(alphas[name],
+            [local[1]-bbox[1]-.5,local[0]-bbox[0]-.5],
+            order=1,mode="grid-constant",cval=0.0,prefilter=False)
+    for pose in poses:
+        mats=pose_transforms(manifest,pose.get("angles",{}))
+        for probe in probes:
+            child=probe["child"]
+            if child not in parts or parts[child]["parent"] not in parts:
+                raise ValueError(f"{child}: probe requires a visible parent and child.")
+            parent=parts[child]["parent"]
+            radius=probe["radius"]
+            union_min=probe["min_union"]
+            overlap_min=probe["min_overlap"]
+            if (type(radius) not in (int,float) or not math.isfinite(radius)
+                    or not 1 <= radius <= 128 or not 0 < union_min <= 1
+                    or not 0 < overlap_min <= 1):
+                raise ValueError("Probe radius must be 1..128; minima in (0,1].")
+            # A dense half-pixel lattice around the posed joint, independent
+            # of source mask size. Both parts must cover some of the socket.
+            axis=np.arange(-radius,radius+.25,.5)
+            xx,yy=np.meshgrid(axis,axis)
+            disk=xx*xx+yy*yy<=radius*radius
+            joint=mats[child]@np.array([*parts[child]["pivot"],1.0])
+            world=np.stack([xx[disk]+joint[0],yy[disk]+joint[1],np.ones(int(disk.sum()))])
+            a,b=sample(parent,world,mats),sample(child,world,mats)
+            union=float(np.mean((1-(1-a)*(1-b))>=.95))
+            overlap=float(np.mean((a>=.95)&(b>=.95)))
+            checks.append({"pose":pose["name"],"child":child,"parent":parent,
+                           "joint":[float(joint[0]),float(joint[1])],"samples":int(disk.sum()),
+                           "union_coverage":union,"pair_overlap":overlap,
+                           "min_union":union_min,"min_overlap":overlap_min,
+                           "status":"PASS" if union>=union_min and overlap>=overlap_min else "FAIL"})
+    return {"status":"PASS" if all(c["status"]=="PASS" for c in checks) else "FAIL",
+            "scope":"CPU alpha socket coverage at explicitly supplied FK poses; not GPU rendering or semantic anatomy",
+            "checks":checks}
+
+
 def _synthesize_test_humanoid(width: int = 256, height: int = 320) -> Image.Image:
     """Synthesize a clean RGBA humanoid character sprite in a neutral A-pose."""
     img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
@@ -1059,8 +1241,72 @@ def run_self_test() -> int:
             assert f'[node name="{node_name}Sprite" type="Sprite2D"' in tscn_text, f"Missing Sprite2D '{node_name}Sprite'"
         assert "rest = Transform2D(" in tscn_text, "Godot Bone2D missing rest Transform2D"
 
+        # True layers: transparent overlaps and hidden RGBA are authored
+        # independently. In contrast to flattened masks, their colors must
+        # not be manufactured from the parent.
+        srcdir=tmp/"authored"
+        srcdir.mkdir()
+        a=np.zeros((32,32,4),dtype=np.uint8)
+        a[2:30,2:30]=[45,110,205,255]
+        b=np.zeros((24,24,4),dtype=np.uint8)
+        b[2:22,2:22]=[225,70,40,255]
+        b[0,0]=[91,42,99,0]  # preserve even transparent RGB
+        Image.fromarray(a).save(srcdir/"body.png")
+        Image.fromarray(b).save(srcdir/"arm.png")
+        layer_data={"canvas_size":[64,64],"root_pivot":[32,32],"parts":[
+            {"name":"arm","parent":"body","origin":[22,20],"pivot":[30,30],
+             "tip":[40,30],"draw_order":1,"texture":"arm.png"},
+            {"name":"body","parent":"root","origin":[10,10],"pivot":[25,25],
+             "tip":[25,15],"draw_order":0,"texture":"body.png"},
+        ]}
+        spec_path=srcdir/"layers.json"
+        spec_path.write_text(json.dumps(layer_data))
+        layer_out=tmp/"layers_out"
+        layer_manifest=pack_layers(str(spec_path),str(layer_out))
+        assert [p["name"] for p in layer_manifest["parts"]]==["body","arm"]
+        assert np.array_equal(np.asarray(Image.open(layer_out/"parts/arm.png")),b)
+        assert np.array_equal(np.asarray(Image.open(layer_out/"parts/body.png")),a)
+        pose_file=tmp/"poses.json"
+        pose_file.write_text(json.dumps({"poses":[{"name":"rest","angles":{}},
+            {"name":"linked","angles":{"body":22,"arm":-45}}],
+            "joint_probes":[{"child":"arm","radius":3,"min_union":.95,"min_overlap":.5}]}))
+        packed_manifest=str(layer_out/"rig_manifest.json")
+        healthy=audit_joints(packed_manifest,str(pose_file))
+        assert healthy["status"]=="PASS"
+        # Parent alone fully covers disk. A missing child joint must still fail.
+        damaged=b.copy()
+        damaged[:,:]=0
+        damaged[20:22,20:22]=[225,70,40,255]
+        Image.fromarray(damaged).save(layer_out/"parts/arm.png")
+        broken=audit_joints(packed_manifest,str(pose_file))
+        assert broken["status"]=="FAIL"
+        assert all(c["union_coverage"]==1 and c["pair_overlap"]==0 for c in broken["checks"])
+        # Reject cycles, ambiguous ordering, name collisions and unsafe paths.
+        import copy
+        bad_cases=[]
+        for change in ("cycle","draw_order","name"):
+            bad=copy.deepcopy(layer_data)
+            if change=="cycle":
+                bad["parts"][1]["parent"]="arm"
+            elif change=="draw_order":
+                bad["parts"][1]["draw_order"]=1
+            else:
+                bad["parts"][0]["name"]="../arm"
+            bad_cases.append(bad)
+        for bad in bad_cases:
+            spec_path.write_text(json.dumps(bad))
+            try:
+                pack_layers(str(spec_path),str(tmp/"invalid_out"))
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Invalid layer graph accepted")
+
         metrics = {
             "status": "PASS",
+            "authored_layers_exact_rgba": 2,
+            "healthy_joint_poses": len(healthy["checks"]),
+            "disconnected_false_pass_rejected": len(broken["checks"]),
             "parts_exported": len(expected_parts),
             "part_sizes": {name: part_map[name]["size"] for name in expected_parts},
             "joint_radii_px": {name: part_map[name]["joint_radius"] for name in child_limbs},
@@ -1095,6 +1341,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_cut.add_argument("--spine-version", default="4.1.00", help="Spine version string written to skeleton.json")
     p_cut.add_argument("--pixel-art", action="store_true", help="Set texture_filter = 1 (Nearest) on Godot Sprite2D nodes")
 
+    p_layers = sub.add_parser("pack-layers", help="Export independent RGBA PNG layers without changing their pixels")
+    p_layers.add_argument("spec")
+    p_layers.add_argument("--output-dir", "-o", required=True)
+    p_layers.add_argument("--res-prefix", default="res://character_rig")
+    p_layers.add_argument("--pixel-art", action="store_true")
+    p_audit = sub.add_parser("audit-joints", help="Audit supplied socket coverage across authored FK poses")
+    p_audit.add_argument("manifest")
+    p_audit.add_argument("poses")
+    p_audit.add_argument("--report", required=True)
+
     sub.add_parser("self-test", help="Run built-in end-to-end verification test")
     return parser
 
@@ -1118,6 +1374,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         )
         print(json.dumps(manifest, indent=2))
         return 0
+    if args.command == "pack-layers":
+        print(json.dumps(pack_layers(args.spec,args.output_dir,args.res_prefix,args.pixel_art),indent=2))
+        return 0
+    if args.command == "audit-joints":
+        report=audit_joints(args.manifest,args.poses)
+        Path(args.report).write_text(json.dumps(report,indent=2),encoding="utf-8")
+        print(json.dumps(report,indent=2))
+        return 0 if report["status"] == "PASS" else 1
     if args.command == "self-test":
         return run_self_test()
     return 1

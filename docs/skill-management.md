@@ -23,7 +23,7 @@ The purpose of this repository is to make agents **better at delivering engine-r
 | comfyui-cloud-bridge | Conditional | Retain graph/API execution; don't replace a working native tool or prescribe model names. |
 | game-2d-parallax-pipeline | Conditional | Retain alpha-aware horizontal seam processing; use engine-native scrolling setup when sufficient. |
 | game-2d-scene-qa | Core | Verify independently declared contact surfaces, measured layer transforms and layer-local lighting; do not replace engine screenshots. |
-| game-2d-rig-part-cutter | Hybrid | Prefer layers/masks/pivots or semantic segmentation; retain joint-cap and export; silhouette fallback only. |
+| game-2d-rig-part-cutter | Hybrid | Preserve independent authored PNGs, explicit joint/pivot validation; retain masks and joint-cap; silhouette fallback only. |
 | game-3d-collider-pipeline | Core | Geometry fitting and collision checks; use native/specialist decomposition when better. |
 | game-3d-gltf-optimizer | Core | Preserve attributes and materials; evaluate real size and fidelity. |
 | game-3d-humanoid-autorig | Hybrid | Prefer verified existing/specialist rig, retain CPU fallback and skinning checks. |

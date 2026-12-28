@@ -1,0 +1,45 @@
+{
+  "poses": [
+    {
+      "name": "rest",
+      "angles": {}
+    },
+    {
+      "name": "flex_l",
+      "angles": {
+        "arm_r": -12,
+        "forearm_r": -45
+      }
+    },
+    {
+      "name": "flex_r",
+      "angles": {
+        "arm_r": 12,
+        "forearm_r": 45
+      }
+    },
+    {
+      "name": "compound",
+      "angles": {
+        "body": 8,
+        "arm_r": -20,
+        "forearm_r": -60,
+        "head": -8
+      }
+    }
+  ],
+  "joint_probes": [
+    {
+      "child": "forearm_r",
+      "radius": 7,
+      "min_union": 0.95,
+      "min_overlap": 0.25
+    },
+    {
+      "child": "arm_r",
+      "radius": 6,
+      "min_union": 0.95,
+      "min_overlap": 0.05
+    }
+  ]
+}

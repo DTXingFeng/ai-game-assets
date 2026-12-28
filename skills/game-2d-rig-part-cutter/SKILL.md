@@ -1,13 +1,13 @@
 ---
 name: game-2d-rig-part-cutter
-description: Prepare 2D character parts for Spine and Godot Skeleton2D using explicit masks/pivots and deterministic joint-cap overlap. Automatic six-part silhouette cutting is a limited fallback for clean A/T poses; prefer existing layers or model-assisted segmentation. (2D骨骼拆件, 防露缝, Spine, Godot)
+description: Package independent RGBA layers losslessly for Spine and Godot Skeleton2D; audit explicit joint probes and prepare parts using masks/pivots and deterministic joint-cap overlap. Automatic six-part silhouette cutting is a limited fallback for clean A/T poses; prefer existing layers or model-assisted segmentation. (2D骨骼拆件, 防露缝, Spine, Godot)
 ---
 
 # 2D Character Skeletal Part Cutter & Spine / Godot Skeleton2D Exporter
 
 ## Selection policy
 
-Prefer supplied layers, explicit masks and pivots, or model-assisted part identification for actual characters. Use the deterministic joint-cap and export tools on that data. The six-part humanoid silhouette heuristic is a fallback for clean A/T poses; occluded geometry requires separate reconstruction and visual validation. See [skill lifecycle policy](../../docs/skill-management.md).
+Prefer supplied layers, explicit masks and pivots, or model-assisted part identification for actual characters. For independently painted layers, use [lossless layer export and explicit socket checks](references/authored-layers.md) instead of re-cutting or filling pixels. Use deterministic joint-cap processing only when cutting flattened data. The six-part humanoid silhouette heuristic is a fallback for clean A/T poses; occluded geometry requires separate reconstruction and visual validation. See [skill lifecycle policy](../../docs/skill-management.md).
 
 
 Convert a single transparent RGBA 2D character sprite into **animation-ready skeletal cutout parts** with **circular joint-cap overlap padding**, ready for direct import into **Spine (`skeleton.json`)** and **Godot 4 (`Skeleton2D` / `Bone2D` `.tscn`)**.
@@ -18,9 +18,9 @@ Convert a single transparent RGBA 2D character sprite into **animation-ready ske
    - **`--preset humanoid`** is designed for clean **A-pose / T-pose** character silhouettes: it automatically locates the symmetry axis, narrowest neck row, central crotch/pelvis split, and upper-torso shoulder band (clamped to `[neck, neck + 0.36 * torso_h]` so hanging garments cannot drag shoulder pivots below the hips), partitioning the character into 6 parts (`torso`, `head`, `arm_l`, `arm_r`, `leg_l`, `leg_r`) with ground-anchored `root`.
    - **`--parts-json`** is **strongly recommended for posed characters with overlapping props** (raised weapons, round shields, flowing capes, quadrupeds, mechs, multi-segment limbs): supply per-part mask PNGs, polygons, or bounding boxes with exact anatomical joint pivots, topologically sorted so parents always precede children.
 
-2. **Circular Joint-Cap Overlap Extension (Zero Seam Gaps up to ±45°)**
+2. **Circular Joint-Cap Overlap Extension (reduces seam gaps)**
    - Slicing a limb along a straight line exposes triangular gaps as soon as the limb rotates around its joint pivot.
-   - At every child joint pivot `(px, py)`, the pipeline estimates local proximal limb thickness (or uses `--joint-radius`), synthesizes a smooth radial anti-aliased circular cap constrained inside the parent socket envelope (so the rest-pose silhouette stays clean), and fills extended cap pixels via **Euclidean nearest-interior RGB dilation** (`scipy.ndimage.distance_transform_edt`) with mild interior smoothing—preventing both seam tears and dark alpha fringes during ±45° rotations.
+   - At every child joint pivot `(px, py)`, the pipeline estimates local proximal limb thickness (or uses `--joint-radius`), synthesizes a smooth radial anti-aliased circular cap constrained inside the parent socket envelope (so the rest-pose silhouette stays clean), and fills extended cap pixels via **Euclidean nearest-interior RGB dilation** (`scipy.ndimage.distance_transform_edt`) with mild interior smoothing—reducing seam tears and dark alpha fringes; confirm on actual poses.
 
 3. **Coordinate-Accurate Dual Engine Export**
    - **Spine JSON (`skeleton.json`, Spine 3.8+/4.x compatible)**:
@@ -73,7 +73,7 @@ In `--output-dir`:
 ```bash
 python3 scripts/rig_part_cutter.py self-test
 ```
-Synthesizes a 256×320 RGBA humanoid sprite, runs `cut --preset humanoid`, verifies all 6 part PNGs, confirms non-zero joint-cap overlap pixels and ≥95% pivot coverage under ±45° limb rotations, validates Spine JSON hierarchy/attachments and Godot 4 `.tscn` `Skeleton2D`/`Bone2D`/`Sprite2D` structure, and prints `SELF-TEST PASSED` with JSON metrics.
+Synthesizes a 256×320 RGBA humanoid sprite, runs `cut --preset humanoid`, verifies all 6 part PNGs, confirms non-zero joint-cap overlap pixels and ≥95% combined pivot coverage under ±45° limb rotations on the fixture; verifies independent-layer pixel preservation and rejects disconnected joints even when parent-only union coverage is 100%, validates Spine JSON hierarchy/attachments and Godot 4 `.tscn` `Skeleton2D`/`Bone2D`/`Sprite2D` structure, and prints `SELF-TEST PASSED` with JSON metrics.
 
 ## References
 - Spine JSON Export Format Specification: http://esotericsoftware.com/spine-json-format
