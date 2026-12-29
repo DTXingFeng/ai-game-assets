@@ -4,7 +4,7 @@
 
 Raw AI-generated assets (images, 3D meshes, SFX, BGM, TTS) almost always break in real game engines: mixels, broken 1px outlines, jittery sprite sheets, visible tile seams, baked lighting in albedo maps, floating 3D mesh debris, UV-seam tearing, concave collider lag, dead-air audio latency, and inconsistent cross-asset color grading.
 
-This repository packages **32 self-tested skills** (`33/33 script self-tests PASS`, zero GPU / zero Blender required for core downstream processing; optional installed external CSG CLI, plus an agent-native upstream bridge for local ComfyUI & cloud APIs) following one autonomous closed-loop contract:
+This repository packages **33 self-tested skills** (`34/34 script self-tests PASS`, zero GPU / zero Blender required for core downstream processing; optional native Blender trace sampler and installed external CSG CLI, plus an agent-native upstream bridge for local ComfyUI & cloud APIs) following one autonomous closed-loop contract:
 
 ```text
 Local ComfyUI / Cloud API (comfyui-cloud-bridge)  ──▶  Master Orchestrator  ──▶  Deterministic Pipelines  ──▶  Automated QA Gate  ──▶  Engine Export
@@ -18,7 +18,9 @@ Start with the [skill management policy](docs/skill-management.md). Prefer nativ
 
 ## Evidence & Real-Asset Validation
 
-The 33 built-in script self-tests verify implementation contracts, not production quality on unseen inputs. See the [skill evidence register](docs/validation/skill-evidence.md) for source gaps, applicability and acceptance coverage, and [reproducible real-asset cases](docs/validation/real-asset-cases.md) for measured results, licensed fixture hashes, engine checks and unresolved defects. [Lossless motion registration evidence](docs/validation/landmark-registration-2026-12-28.md). [Authored-layer rig and joint validation](docs/validation/authored-layer-rig-2026-12-28.md). [Scene placement, procedural VFX, external CSG and white-model motion guide evidence](docs/validation/douyin-distillation-2026-12-27.md).
+The 34 built-in script self-tests verify implementation contracts, not production quality on unseen inputs. See the [skill evidence register](docs/validation/skill-evidence.md) for source gaps, applicability and acceptance coverage, and [reproducible real-asset cases](docs/validation/real-asset-cases.md) for measured results, licensed fixture hashes, engine checks and unresolved defects. [Lossless motion registration evidence](docs/validation/landmark-registration-2026-12-28.md). [Authored-layer rig and joint validation](docs/validation/authored-layer-rig-2026-12-28.md). [Scene placement, procedural VFX, external CSG and white-model motion guide evidence](docs/validation/douyin-distillation-2026-12-27.md).
+
+[Baked secondary-motion QA and native Blender rig regression](docs/validation/secondary-motion-2026-12-29.md).
 
 ## Visual Showcase
 
@@ -42,7 +44,7 @@ Border-BFS green-screen chroma key (preserving interior green armor/cloaks) + in
 
 ![World, Terrain, HDRI & Level Showcase](docs/showcase/04_world_terrain_hdri_level.png)
 
-## Skill Catalog (32 Skills)
+## Skill Catalog (33 Skills)
 
 ### Upstream Generation Bridge, Master Orchestration & Autonomous QA Gate
 | Skill | What It Solves | Engine Outputs |
@@ -62,6 +64,7 @@ Border-BFS green-screen chroma key (preserving interior green armor/cloaks) + in
 | [`game-2d-rig-part-cutter`](skills/game-2d-rig-part-cutter/SKILL.md) | Lossless authored-layer rig export, explicit posed socket QA, optional silhouette cutting + circular joint-cap overlap padding | Trimmed part PNGs, Spine `skeleton.json`, Godot 4 `Skeleton2D`/`Bone2D` `.tscn` |
 | [`game-2d-scene-qa`](skills/game-2d-scene-qa/SKILL.md) | Independent contact anchors and visual support, actual layer transform and subpixel parallax checks, registered layer-local pixel rigidity | Scene-level evidence JSON (not a GPU render) |
 | [`game-motion-reference-pipeline`](skills/game-motion-reference-pipeline/SKILL.md) | Explicit skeletal pose and contact checks, fixed orthographic neutral proxy guide, exact loop boundary | Raster guide sequence, contact sheet, motion JSON |
+| [`game-secondary-motion-qa`](skills/game-secondary-motion-qa/SKILL.md) | Baked hair/cloth/accessory motion: compare protected main poses, anchor-local root lock, jumps and declared evaluated-mesh overlaps | Numeric QA JSON and optional Blender pose/mesh trace |
 | [`game-2d-parallax-pipeline`](skills/game-2d-parallax-pipeline/SKILL.md) | 1D horizontal Efros-Freeman DP seam carving (preserves horizon & alpha) + Beer-Lambert atmospheric depth grading | Seamless parallax strips, Godot 4 `Parallax2D` `.tscn`, Unity JSON |
 | [`game-texture-atlas-packer`](skills/game-texture-atlas-packer/SKILL.md) | MaxRects BSSF bin packing, transparent trim with pivot preservation, 1–2px edge extrusion, POT sizing | POT `atlas.png`, TexturePacker JSON Hash, Godot 4 `AtlasTexture` `.tres`, Unity JSON |
 | [`sprite-normal-map-gen`](skills/sprite-normal-map-gen/SKILL.md) | Alpha-padded exact EDT quarter-circle bevel + luminance micro-detail tangent-space normal/height/specular maps with per-frame sheet isolation | 2D Normal, Height & Specular PNGs for Godot `CanvasTexture` / Unity URP 2D |
@@ -105,7 +108,7 @@ Border-BFS green-screen chroma key (preserving interior green armor/cloaks) + in
 ```bash
 pip install -r requirements.txt
 
-# Verify all 32 skills in one command
+# Verify all 33 skills in one command
 python3 scripts/run_all_self_tests.py
 
 # Run the master orchestrator on any raw asset or mixed directory

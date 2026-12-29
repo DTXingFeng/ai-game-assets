@@ -10,7 +10,7 @@ The purpose of this repository is to make agents **better at delivering engine-r
 4. Use an approximate CPU fallback only when its assumptions hold and higher-quality input is unavailable. Identify the approximation in the result. Validate in the target engine; a successful CLI call is not a visual-quality certification.
 5. Keep legacy interfaces working, but don't take historical defaults as mandatory design rules.
 
-## Current registry (32 skills)
+## Current registry (33 skills)
 
 **Core**: reusable, deterministic operations/verification. **Conditional**: retain for a particular asset type or interoperability; prefer native capabilities if equivalent. **Hybrid**: preserve deterministic outputs and isolate approximate semantic inference as a fallback. No scripts or existing interfaces are being deleted.
 
@@ -39,6 +39,7 @@ The purpose of this repository is to make agents **better at delivering engine-r
 | game-hdri-skybox-pipeline | Hybrid | Keep wrap repair/projection/irradiance. LDR-to-HDR is a synthetic estimate, not recovered radiance. |
 | game-isometric-tile-pipeline | Conditional | Explicit projection/slicing and export; not general viewpoint inference. |
 | game-motion-reference-pipeline | Conditional | Author or extract motion from native tools; validate explicit contact/length/camera and generate neutral fixed-view reference. |
+| game-secondary-motion-qa | Core | Validate explicit baked motion against identical rigid action; use native solver and evaluated mesh sampling, no automated physics/rig inference. |
 | game-sdf-font-atlas | Conditional | Use engine-native font/MSDF first; offline fixed charset or interchange on demand. |
 | game-texture-atlas-packer | Core | Packing, extrusion, pivots and lossless reconstruction tests. |
 | game-ui-icon-pipeline | Conditional | Batch normalization and validated 9-slice margins; use native import for straightforward assets. |
